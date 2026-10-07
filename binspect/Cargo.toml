@@ -1,0 +1,14 @@
+[package]
+name = "binspect"
+version = "0.1.0"
+edition = "2021"
+description = "Terminal-based binary analysis & inspection tool (ELF/PE)"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
+ratatui = "0.29"
+object = "0.36"
+iced-x86 = "1.21"
+memmap2 = "0.9"

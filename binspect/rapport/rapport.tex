@@ -1,0 +1,1052 @@
+% =============================================================================
+%  Rapport de stage — binspect
+%  Outil d'analyse et d'inspection de binaires en interface terminal
+%  (Rust + ratatui)
+%
+%  Compilation : pdflatex rapport.tex  (deux passes pour la table des matières)
+%            ou : latexmk -pdf rapport.tex
+% =============================================================================
+\documentclass[12pt,a4paper]{report}
+
+% ---------- Encodage, langue, police ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amssymb}
+% english est chargé pour l'Abstract ; french (dernier) est la langue principale
+\usepackage[english,french]{babel}
+
+% ---------- Mise en page ----------
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+% ---------- Figures, tableaux, couleurs ----------
+\usepackage{graphicx}
+\graphicspath{{images/}}
+\usepackage{caption}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.misc}
+\usepackage{enumitem}
+\setlist[itemize]{leftmargin=*, itemsep=4pt}
+\setlist[enumerate]{leftmargin=*, itemsep=4pt}
+
+% ---------- Titres de chapitres/sections ----------
+\usepackage{titlesec}
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries\Large}
+  {Chapitre \thechapter}{0.5em}{\Huge}
+\titlespacing*{\chapter}{0pt}{-20pt}{30pt}
+\titleformat{\section}{\normalfont\Large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries}{\thesubsection}{1em}{}
+
+% ---------- Légendes "FIGURE 4.1 – ..." comme dans le modèle ----------
+\captionsetup{labelfont=bf, labelsep=endash, font=small}
+\addto\captionsfrench{\renewcommand{\figurename}{FIGURE}}
+\addto\captionsfrench{\renewcommand{\tablename}{TABLEAU}}
+
+% ---------- Liens ----------
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Rapport de stage - binspect},pdfauthor={Khalil Aaraba}}
+
+% ---------- Code inline ----------
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\small, breaklines=true, frame=single,
+        backgroundcolor=\color{gray!8}, columns=fullflexible}
+\newcommand{\code}[1]{\texttt{#1}}
+
+% =============================================================================
+%  INFORMATIONS À VÉRIFIER / MODIFIER
+% =============================================================================
+\newcommand{\Etudiant}{Khalil Aaraba}
+\newcommand{\Ecole}{EMSI Rabat}
+\newcommand{\Filiere}{Ingénierie Informatique et Réseaux}
+\newcommand{\Specialite}{Cybersécurité}
+\newcommand{\Niveau}{4\textsuperscript{ème} année}
+\newcommand{\AnneeUniv}{2025/2026}
+\newcommand{\Encadrant}{Anass Benhachimi}
+\newcommand{\Entreprise}{VNEPIA SARL}
+\newcommand{\DureeStage}{7 semaines (06/07/2026 -- 21/08/2026)}
+\newcommand{\Theme}{Conception d'un outil d'analyse statique et d'inspection de binaires exécutables (ELF/PE) en interface terminal}
+\newcommand{\SousTheme}{(Rust + ratatui + désassemblage x86-64 + triage orienté rétro-ingénierie)}
+\newcommand{\Outil}{binspect}
+% =============================================================================
+
+\begin{document}
+
+% =============================================================================
+%  PAGE DE GARDE
+% =============================================================================
+\begin{titlepage}
+  \centering
+  \vspace*{-1cm}
+  % Logos : EMSI en haut à gauche, Honoris en haut à droite
+  \noindent
+  \begin{minipage}[c]{0.6\textwidth}
+    \raggedright\includegraphics[width=\linewidth]{logo_emsi.png}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.3\textwidth}
+    \raggedleft\includegraphics[width=0.8\linewidth]{logo_honoris.png}
+  \end{minipage}
+
+  \vspace{2cm}
+  {\LARGE\bfseries Rapport du stage\par}
+  \vspace{0.4cm}
+  {\Large \Niveau\par}
+  {\Large \Filiere\par}
+  {\Large Spécialité \Specialite\par}
+
+  \vspace{2.5cm}
+  {\large Sous le thème\par}
+  \vspace{0.6cm}
+  {\Large\bfseries \Theme\par}
+  \vspace{0.4cm}
+  {\large \SousTheme\par}
+
+  \vspace{2cm}
+  {\Large \AnneeUniv\par}
+
+  \vfill
+  \begin{flushleft}
+  \begin{tabular}{@{}ll@{}}
+    \textbf{Réalisé par :}          & \Etudiant \\
+    \textbf{Encadrant externe :}    & \Encadrant \\
+    \textbf{Entreprise d'accueil :} & \Entreprise \\
+    \textbf{Durée du stage :}       & \DureeStage \\
+  \end{tabular}
+  \end{flushleft}
+  \vspace{1cm}
+\end{titlepage}
+
+\pagenumbering{roman}
+
+% =============================================================================
+%  DÉDICACE
+% =============================================================================
+\chapter*{Dédicace}
+\addcontentsline{toc}{chapter}{Dédicace}
+
+À mes très chers parents, qui n'ont jamais cessé de m'encourager et de croire en mes capacités, et dont les sacrifices consentis tout au long de mon parcours académique ont fait de chaque étape franchie une victoire partagée. Aucune dédicace ne saurait exprimer la profondeur de ma reconnaissance et de mon amour.
+
+\medskip
+À mes frères et sœurs, pour leur soutien indéfectible, leur patience et leurs encouragements constants, qui m'ont permis d'avancer avec confiance même dans les moments de doute.
+
+\medskip
+À mes enseignants et à l'ensemble du corps professoral de l'\Ecole, pour les fondements théoriques et pratiques qu'ils m'ont transmis tout au long de ma formation, et sans lesquels ce travail n'aurait pu voir le jour.
+
+\medskip
+À mes amis et proches, pour leur présence, leur écoute et leurs encouragements sincères durant la réalisation de ce projet.
+
+\medskip
+À toutes les personnes qui, de près ou de loin, ont contribué à l'aboutissement de ce travail, je dédie ce modeste travail, fruit de plusieurs semaines d'efforts, d'apprentissage et de persévérance.
+
+% =============================================================================
+%  REMERCIEMENTS
+% =============================================================================
+\chapter*{Remerciements}
+\addcontentsline{toc}{chapter}{Remerciements}
+
+Au terme de ce projet de stage, je tiens à exprimer ma sincère reconnaissance envers toutes les personnes qui, par leur soutien, leurs conseils ou leur disponibilité, ont contribué à sa réalisation.
+
+Je souhaite tout d'abord remercier chaleureusement \Entreprise{} pour m'avoir accueilli au sein de son organisation et m'avoir donné l'opportunité de mener ce projet dans des conditions favorables. Je remercie tout particulièrement mon encadrant externe, Monsieur \Encadrant, pour la confiance qu'il m'a accordée, la qualité de son encadrement, ainsi que pour ses conseils avisés et sa disponibilité tout au long de la période de stage. Ses remarques et son suivi régulier ont été déterminants dans l'orientation et l'aboutissement de ce travail.
+
+Je tiens également à exprimer toute ma gratitude à l'ensemble du corps professoral et administratif de l'\Ecole, pour la qualité de la formation dispensée tout au long de mon cursus en \Filiere. Les enseignements reçus, tant sur le plan théorique que pratique, m'ont fourni les bases nécessaires en sécurité informatique, en programmation système et en architecture des ordinateurs, sans lesquelles ce travail n'aurait pu être mené à bien.
+
+Je remercie par avance les membres du jury pour l'intérêt qu'ils voudront bien porter à ce travail, ainsi que pour le temps consacré à son évaluation.
+
+Enfin, mes remerciements les plus profonds vont à ma famille, pour son soutien indéfectible, ses encouragements constants et sa patience tout au long de mon parcours académique, ainsi qu'à mes proches et amis pour leur présence et leurs encouragements durant la réalisation de ce projet.
+
+% =============================================================================
+%  RÉSUMÉ
+% =============================================================================
+\chapter*{Résumé}
+\addcontentsline{toc}{chapter}{Résumé}
+
+Ce rapport présente le travail réalisé dans le cadre de mon stage, ayant pour thème : \emph{« \Theme{} »}.
+
+L'objectif principal de ce projet est de concevoir et de développer \textbf{\Outil}, un outil d'inspection et d'analyse statique de fichiers exécutables, fonctionnant intégralement dans le terminal, destiné aux analystes en rétro-ingénierie et aux professionnels de la cybersécurité qui ont besoin d'un premier diagnostic rapide (\emph{triage}) d'un binaire inconnu, sans recourir à des environnements lourds tels que Ghidra ou IDA.
+
+L'outil prend en charge les deux formats exécutables dominants, ELF (Linux) et PE (Windows), et expose sept vues complémentaires : une vue hexadécimale, un extracteur de chaînes de caractères (ASCII et UTF-16LE), un panneau de références externes (URL, adresses IP, chemins, clés de registre) annoté selon des heuristiques de triage, une table des sections avec permissions, une table des symboles, un désassembleur x86/x86-64 par balayage linéaire avec navigation interactive des sauts, et enfin un panneau des importations et exportations avec signalement des API Windows fréquemment détournées par les logiciels malveillants. Plusieurs fichiers peuvent être ouverts et comparés au sein d'une même session.
+
+Ce travail a consisté à mettre en œuvre la chaîne complète d'analyse statique --- projection en mémoire du fichier, identification du format, extraction des métadonnées structurelles, désassemblage, classification des artefacts --- tout en garantissant une tolérance totale aux fichiers malformés, propriété indispensable face à des échantillons conçus précisément pour mettre en échec les outils d'analyse. Un banc d'essai composé de binaires imitant des comportements malveillants (sans en avoir aucun) a été construit pour valider l'outil.
+
+Le rapport détaille les fondements de rétro-ingénierie mobilisés, les choix de conception, les difficultés rencontrées, les limites de l'approche statique, ainsi que les perspectives d'évolution de ce projet, qui se poursuit au-delà du stage.
+
+% =============================================================================
+%  ABSTRACT
+% =============================================================================
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+\begin{otherlanguage}{english}
+This report presents the work carried out during my internship, on the theme: \emph{Design of a terminal-based static analysis and inspection tool for executable binaries (ELF/PE)}.
+
+The main objective of this project is to design and develop \textbf{\Outil}, a lightweight, keyboard-driven binary inspection tool running entirely in the terminal, aimed at reverse engineers and cybersecurity professionals who need a fast first assessment (\emph{triage}) of an unknown executable without launching heavyweight environments such as Ghidra or IDA.
+
+The tool supports both dominant executable formats, ELF (Linux) and PE (Windows), and exposes seven complementary views: a hex view, a string extractor (ASCII and UTF-16LE), an external references panel (URLs, IP addresses, file paths, registry keys) annotated with triage heuristics, a section table with permissions, a symbol table, an x86/x86-64 linear-sweep disassembler with interactive jump following, and an imports/exports panel that flags Windows APIs commonly abused by malware. Several files can be opened and compared within a single session.
+
+The work covered the full static analysis chain --- memory mapping of the file, format identification, extraction of structural metadata, disassembly, artefact classification --- while guaranteeing graceful handling of malformed input, a critical property when facing samples deliberately crafted to break analysis tools. A test bed of benign binaries imitating malicious traits was built to validate the tool.
+
+The report details the reverse-engineering fundamentals involved, the design decisions, the difficulties encountered, the inherent limits of static analysis, and the future prospects of this project, which continues beyond the internship.
+\end{otherlanguage}
+
+% =============================================================================
+%  ABRÉVIATIONS
+% =============================================================================
+\chapter*{Liste des abréviations}
+\addcontentsline{toc}{chapter}{Liste des abréviations}
+
+\begin{tabular}{@{}>{\bfseries}p{3.2cm}p{11.5cm}@{}}
+API      & Application Programming Interface \\
+ASCII    & American Standard Code for Information Interchange \\
+ASLR     & Address Space Layout Randomization \\
+C2       & Command and Control (infrastructure de commande d'un logiciel malveillant) \\
+CIL      & Common Intermediate Language (bytecode .NET) \\
+CLI      & Command Line Interface \\
+COFF     & Common Object File Format \\
+DLL      & Dynamic Link Library \\
+ELF      & Executable and Linkable Format \\
+GOT / PLT & Global Offset Table / Procedure Linkage Table \\
+IAT      & Import Address Table \\
+IOC      & Indicator of Compromise (indicateur de compromission) \\
+ISA      & Instruction Set Architecture \\
+mmap     & Memory-mapped file (projection d'un fichier en mémoire) \\
+PDB      & Program Database (fichier de symboles Microsoft) \\
+PE       & Portable Executable \\
+PIE      & Position Independent Executable \\
+RE       & Reverse Engineering (rétro-ingénierie) \\
+RVA / VA & Relative Virtual Address / Virtual Address \\
+TUI      & Text-based User Interface (interface en mode texte) \\
+UTF-16LE & Unicode Transformation Format 16 bits, petit-boutiste \\
+XOR      & OU exclusif (opération binaire, ici utilisée comme obfuscation) \\
+x86-64   & Architecture 64 bits de la famille x86 (AMD64 / Intel 64) \\
+\end{tabular}
+
+% =============================================================================
+%  TABLES
+% =============================================================================
+\tableofcontents
+\listoffigures
+\addcontentsline{toc}{chapter}{Table des figures}
+
+\clearpage
+\pagenumbering{arabic}
+
+% =============================================================================
+%  CHAPITRE 1 — INTRODUCTION GÉNÉRALE
+% =============================================================================
+\chapter{Introduction Générale}
+
+Aujourd'hui, une part considérable des incidents de sécurité commence par un fichier : une pièce jointe, un installateur téléchargé, un exécutable déposé sur un serveur compromis. Face à un tel fichier, la première question de l'analyste n'est pas « comment fonctionne-t-il exactement ? » mais bien « que vaut-il la peine d'investiguer ? ». Cette étape de \emph{triage} --- déterminer rapidement la nature, les capacités probables et le niveau de suspicion d'un binaire inconnu --- constitue le point d'entrée de toute analyse de logiciel malveillant et de toute démarche de rétro-ingénierie.
+
+Or les outils de référence du domaine (IDA Pro, Ghidra, Binary Ninja) sont conçus pour l'analyse approfondie : ils chargent le binaire entier, exécutent des passes d'analyse coûteuses, et présentent une interface graphique dense qui demande plusieurs dizaines de secondes avant d'afficher le moindre résultat. Pour un premier regard sur un fichier, ce coût est disproportionné. À l'autre extrémité, les utilitaires Unix historiques (\code{strings}, \code{readelf}, \code{objdump}) sont instantanés mais fragmentés : chacun ne répond qu'à une question, produit une sortie brute non structurée, et ne connaît généralement qu'un seul format de fichier.
+
+C'est dans cet intervalle que s'inscrit ce projet de stage : concevoir un outil léger, entièrement pilotable au clavier depuis un terminal, qui réunit dans une interface unique les vues indispensables au triage d'un binaire --- structure, chaînes, références, symboles, désassemblage, importations --- pour les deux formats exécutables dominants, ELF et PE.
+
+\section{Objectif du projet}
+
+L'objectif principal de ce projet est de concevoir et de développer \textbf{\Outil}, un outil d'inspection et d'analyse statique de binaires exécutables en interface terminal, capable de :
+
+\begin{itemize}
+  \item \textbf{Identifier} le format (ELF ou PE), l'architecture, le point d'entrée et la structure en sections d'un exécutable, de façon unifiée quel que soit le système d'origine.
+  \item \textbf{Extraire} les artefacts textuels du binaire --- chaînes ASCII et UTF-16LE --- et en isoler automatiquement ceux qui désignent le monde extérieur : URL, adresses IP, chemins de fichiers, clés de registre, bibliothèques.
+  \item \textbf{Désassembler} le code machine x86/x86-64 et permettre une navigation interactive du flot de contrôle (suivi des sauts et des appels).
+  \item \textbf{Révéler l'intention} d'un binaire Windows à travers sa table d'importations, en signalant les API du système fréquemment détournées par les logiciels malveillants.
+  \item \textbf{Résister} à des fichiers malformés ou tronqués sans jamais s'interrompre, en dégradant gracieusement les fonctionnalités indisponibles.
+\end{itemize}
+
+Le projet poursuit ainsi plusieurs objectifs spécifiques :
+
+\begin{itemize}
+  \item \textbf{Rapidité de triage} : l'outil doit s'ouvrir instantanément, y compris sur des fichiers volumineux, ce qui impose de ne jamais charger intégralement le binaire en mémoire et de ne calculer chaque analyse qu'au moment où elle est demandée.
+  \item \textbf{Approche pédagogique de la rétro-ingénierie} : au-delà de l'outil, le stage constitue un apprentissage en profondeur des formats exécutables, du fonctionnement d'un désassembleur, et des techniques d'obfuscation que rencontre concrètement un analyste.
+  \item \textbf{Mise en évidence des limites de l'analyse statique} : un bon outil de triage doit dire clairement ce qu'il ne voit pas. Un panneau vide doit expliquer pourquoi il l'est, et un signal suspect doit être présenté comme une piste, non comme un verdict.
+  \item \textbf{Comparaison de plusieurs échantillons} : le triage porte rarement sur un seul fichier ; l'outil doit permettre d'ouvrir et de comparer plusieurs binaires au sein d'une même session.
+\end{itemize}
+
+\section{Contexte et motivation}
+
+La rétro-ingénierie de binaires est une discipline exigeante, dont l'apprentissage est souvent freiné par la complexité des outils eux-mêmes : avant de comprendre ce qu'est une section, un symbole ou une table d'importations, l'étudiant doit d'abord apprivoiser une interface conçue pour des experts. Développer soi-même un outil d'inspection inverse cette logique : chaque fonctionnalité oblige à comprendre en profondeur la structure sous-jacente du format qu'elle expose.
+
+La motivation de ce projet est donc double. D'une part, répondre à un besoin réel d'outillage léger pour le triage de binaires --- un besoin que les praticiens comblent aujourd'hui en enchaînant manuellement une demi-douzaine d'utilitaires en ligne de commande. D'autre part, acquérir par la pratique les fondements de la rétro-ingénierie : lecture d'en-têtes ELF et PE, sémantique des sections et de leurs permissions, désassemblage et ses pièges, analyse d'intention par les importations, et reconnaissance des techniques d'obfuscation élémentaires.
+
+Le choix du langage Rust et d'une interface en mode texte participe de cette motivation : Rust impose une rigueur de gestion mémoire directement pertinente pour un outil qui manipule des données non fiables, et une interface terminal élimine tout coût d'infrastructure graphique, pour se concentrer sur la substance de l'analyse.
+
+Ce projet constitue enfin une excellente porte d'entrée vers la rétro-ingénierie en tant que discipline. Celle-ci s'apprend par strates successives --- formats de fichiers, artefacts en clair, langage machine, flot de contrôle, reconnaissance de motifs, puis analyse dynamique et décompilation --- et les outils professionnels, qui exposent toutes ces strates d'un coup, sont souvent intimidants pour qui débute. Construire un outil d'inspection oblige au contraire à parcourir ces strates dans l'ordre, car on ne peut pas afficher correctement ce que l'on ne comprend pas : présenter une table des sections suppose d'avoir lu les spécifications ELF et PE, désassembler suppose d'avoir compris les compromis du balayage linéaire, signaler une API suspecte suppose de connaître les techniques d'injection et de persistance qui la mobilisent. Chaque panneau de \Outil{} correspond ainsi à une compétence fondamentale de la rétro-ingénierie, ce qui fait de ce projet un support d'apprentissage aussi bien qu'un outil.
+
+\section{Domaine du sujet}
+
+Le présent projet se situe à l'intersection de trois domaines complémentaires : la rétro-ingénierie et l'analyse de logiciels malveillants, les formats de fichiers exécutables et l'architecture x86-64, et la programmation système en Rust.
+
+\subsection{Rétro-ingénierie et triage de logiciels malveillants}
+
+La rétro-ingénierie consiste à reconstituer le fonctionnement d'un programme à partir de sa forme compilée, sans disposer de son code source. Elle se décline en \emph{analyse statique} (examen du fichier sans l'exécuter) et \emph{analyse dynamique} (observation du programme en cours d'exécution dans un environnement contrôlé). Ce projet relève exclusivement de l'analyse statique, et plus précisément de sa première étape, le triage : identifier en quelques minutes le format, l'architecture, les capacités probables (réseau, persistance, injection) et les indicateurs de compromission (IOC) d'un échantillon.
+
+\subsection{Formats exécutables et architecture x86-64}
+
+Un fichier exécutable n'est pas une simple suite d'instructions : c'est un conteneur structuré qui décrit au système d'exploitation comment charger le programme en mémoire, où se trouve le code, quelles bibliothèques externes sont requises, et où commence l'exécution. Les deux formats dominants, ELF sous Linux et PE sous Windows, partagent ces concepts tout en les encodant très différemment. La compréhension fine de ces structures, ainsi que du jeu d'instructions x86-64 qu'elles contiennent, constitue le socle théorique du projet.
+
+\subsection{Programmation système en Rust}
+
+Rust est un langage de programmation système qui garantit la sûreté mémoire à la compilation, sans ramasse-miettes. Cette propriété est particulièrement précieuse pour un outil d'analyse : un binaire malveillant peut être conçu spécifiquement pour déclencher des dépassements de tampon dans les outils qui l'examinent, et un langage qui rend ces erreurs impossibles par construction supprime toute une classe de vulnérabilités de l'outil lui-même. L'écosystème Rust fournit par ailleurs des bibliothèques matures pour chaque brique du projet : analyse de formats binaires, désassemblage x86, projection mémoire et interface terminal.
+
+% =============================================================================
+%  CHAPITRE 2 — ÉTUDE DE L'EXISTANT
+% =============================================================================
+\chapter{Étude de l'existant}
+
+\section{Contexte général du projet}
+
+L'analyse d'un exécutable inconnu est une tâche quotidienne dans de nombreux contextes : réponse à incident, veille sur les menaces, audit de logiciels tiers, ou simple vérification d'un fichier suspect. Dans tous ces cas, la démarche commence par un triage statique, dont le but est de répondre vite à quelques questions fondamentales : de quel type de fichier s'agit-il ? Pour quelle plateforme ? Que contient-il en clair ? Avec quoi communique-t-il ? Quelles fonctions du système utilise-t-il ?
+
+Ce triage est d'autant plus important que le volume d'échantillons à traiter est élevé. Un analyste ne peut pas consacrer une heure à chaque fichier ; il doit pouvoir écarter rapidement les binaires sans intérêt et concentrer l'analyse approfondie sur ceux qui le méritent.
+
+\section{Importance de l'analyse statique de binaires}
+
+L'analyse statique présente un avantage décisif sur l'analyse dynamique : elle est \emph{sûre}. Le fichier n'est jamais exécuté, aucune machine virtuelle n'est nécessaire, et aucun comportement malveillant ne peut se déclencher. Elle est également \emph{exhaustive} dans son périmètre : elle voit l'intégralité du fichier, y compris les chemins de code qui ne s'exécuteraient que dans des conditions particulières (date précise, présence d'un fichier, absence de débogueur) et qu'une exécution en bac à sable pourrait ne jamais atteindre.
+
+Ces avantages ont leur contrepartie : l'analyse statique ne voit que ce qui est présent \emph{tel quel} dans le fichier. Une chaîne chiffrée, une API résolue dynamiquement ou un code décompressé à l'exécution lui échappent. Un outil de triage statique doit donc être conçu avec la conscience permanente de cette limite --- ce qui, on le verra, a directement orienté plusieurs choix de conception de ce projet.
+
+\section{Les solutions existantes}
+
+Plusieurs catégories d'outils coexistent aujourd'hui :
+
+\begin{itemize}
+  \item \textbf{Plateformes d'analyse approfondie} (IDA Pro, Ghidra, Binary Ninja, radare2/rizin). Elles offrent le désassemblage complet, la décompilation vers un pseudo-code C, la reconstruction du graphe de flot de contrôle et des références croisées. Ce sont les outils de l'analyse détaillée, mais ils sont lourds à lancer, complexes à prendre en main, et pour certains onéreux.
+  \item \textbf{Utilitaires en ligne de commande} (\code{file}, \code{strings}, \code{readelf}, \code{objdump}, \code{nm}, \code{ldd}). Instantanés et scriptables, mais fragmentés : chacun répond à une seule question, sur un seul format le plus souvent, avec une sortie textuelle brute qu'il faut savoir lire.
+  \item \textbf{Outils de triage graphiques spécialisés} (PE-bear, pestudio, Detect It Easy, CFF Explorer). Très efficaces pour le format PE, ils présentent en-têtes, sections et importations de façon structurée, certains avec un signalement des API suspectes. Ils sont cependant limités à Windows, à un seul format, et dépendent d'une interface graphique.
+  \item \textbf{Éditeurs hexadécimaux} (HxD, ImHex, xxd). Ils offrent la vue brute des octets, indispensable mais dépourvue de toute interprétation structurelle.
+\end{itemize}
+
+\section{Limites des approches actuelles}
+
+L'étude de ces solutions a permis d'identifier plusieurs limites récurrentes, qui ont directement orienté la conception de ce projet :
+
+\begin{itemize}
+  \item \textbf{Fragmentation} : obtenir une vue d'ensemble d'un binaire avec les outils en ligne de commande exige d'enchaîner cinq ou six commandes différentes, chacune avec sa syntaxe, et de recouper mentalement leurs sorties.
+  \item \textbf{Cloisonnement par format} : \code{readelf} ignore le PE, pestudio ignore l'ELF. L'analyste qui traite indifféremment des échantillons Windows et Linux doit maîtriser deux jeux d'outils.
+  \item \textbf{Coût d'entrée disproportionné} : lancer Ghidra pour vérifier les importations d'un fichier revient à mobiliser un environnement complet pour une question qui se résout en quelques secondes.
+  \item \textbf{Dépendance à une interface graphique} : sur un serveur d'analyse distant, une machine de réponse à incident accessible uniquement en SSH, ou un environnement isolé, les outils graphiques sont simplement indisponibles.
+  \item \textbf{Absence d'interprétation} : les utilitaires bruts listent les importations sans dire lesquelles méritent l'attention ; ils listent les chaînes sans distinguer une URL d'un message d'erreur du compilateur.
+\end{itemize}
+
+\section{Positionnement du projet}
+
+\Outil{} se positionne comme un outil de \emph{triage} et non d'analyse approfondie. Il n'a pas vocation à remplacer Ghidra ou IDA, mais à intervenir \emph{avant} eux : offrir en une seule commande, dans un terminal, la vue d'ensemble qui permet de décider si un fichier mérite une analyse complète. Ses principes directeurs sont :
+
+\begin{itemize}
+  \item \textbf{Une seule interface, deux formats} : ELF et PE traités par le même code chaque fois que leurs concepts coïncident (sections, symboles), avec des modules spécifiques uniquement pour ce qui leur est propre (importations PE).
+  \item \textbf{Clavier uniquement, terminal uniquement} : utilisable en SSH, dans une machine virtuelle d'analyse ou sur un poste sans environnement graphique.
+  \item \textbf{Interprétation assumée mais prudente} : les API suspectes et les références notables sont signalées avec la raison du signalement, tout en étant présentées explicitement comme des pistes de triage, jamais comme des verdicts.
+  \item \textbf{Robustesse par construction} : un fichier malformé ne doit jamais faire échouer l'outil ; ce qui ne peut être analysé est indiqué, le reste demeure accessible.
+\end{itemize}
+
+Sur le plan de l'inspiration, l'interface s'inscrit dans la lignée des outils terminal modernes tels que \code{btop} et \code{gitui}, qui ont démontré qu'une interface en mode texte peut atteindre un niveau de finition et d'ergonomie comparable à une application graphique. Le contenu, lui, s'inspire de pestudio et Detect It Easy pour la logique de triage, et des utilitaires binutils pour l'exhaustivité structurelle.
+
+% =============================================================================
+%  CHAPITRE 3 — ÉTUDE FONCTIONNELLE
+% =============================================================================
+\chapter{Étude fonctionnelle}
+
+\section{Identification des besoins}
+
+Le projet doit répondre aux besoins suivants :
+
+\begin{itemize}
+  \item \textbf{Identification immédiate} : dès l'ouverture, afficher le format, l'architecture, la taille et le point d'entrée du fichier.
+  \item \textbf{Inspection brute} : permettre l'examen octet par octet du fichier, avec représentation hexadécimale et ASCII.
+  \item \textbf{Extraction d'artefacts} : lister les chaînes de caractères lisibles, et en isoler celles qui constituent des indicateurs (réseau, système de fichiers, registre).
+  \item \textbf{Compréhension structurelle} : présenter les sections avec leurs permissions et les symboles avec leur type, pour situer le code, les données et les points d'intérêt.
+  \item \textbf{Lecture du code} : désassembler la section de code et permettre de suivre le flot de contrôle de façon interactive.
+  \item \textbf{Analyse d'intention} : pour les binaires Windows, présenter les importations par bibliothèque et signaler celles qui caractérisent des comportements malveillants connus.
+  \item \textbf{Comparaison} : ouvrir plusieurs fichiers dans une même session et passer de l'un à l'autre sans perdre sa position.
+\end{itemize}
+
+\section{Acteurs du système}
+
+\begin{itemize}
+  \item \textbf{Analyste} : lance l'outil sur un ou plusieurs fichiers, navigue entre les panneaux et les fichiers au clavier, interprète les informations présentées et décide de la suite de l'analyse.
+  \item \textbf{Système (\Outil)} : charge les fichiers, identifie leur format, calcule chaque analyse à la demande, et restitue les résultats dans l'interface. Il ne modifie jamais les fichiers et ne les exécute jamais.
+\end{itemize}
+
+\section{Cas d'utilisation principaux}
+
+\begin{enumerate}
+  \item \textbf{Ouvrir un fichier ou un répertoire} : l'analyste indique un ou plusieurs chemins ; les répertoires sont parcourus à un niveau de profondeur.
+  \item \textbf{Consulter la vue hexadécimale} : examiner les octets bruts, repérer les signatures de format (\code{7F 45 4C 46} pour ELF, \code{4D 5A} pour PE).
+  \item \textbf{Rechercher des chaînes et des références} : parcourir les chaînes extraites, puis le panneau de références annoté.
+  \item \textbf{Examiner la structure} : lire la table des sections et celle des symboles.
+  \item \textbf{Lire le désassemblage} : parcourir la section de code, suivre un saut ou un appel avec la touche Entrée, revenir en arrière.
+  \item \textbf{Analyser les importations} : identifier les bibliothèques et fonctions utilisées, repérer les API signalées et lire la raison du signalement.
+  \item \textbf{Comparer plusieurs fichiers} : passer d'un fichier à l'autre avec les flèches, chaque fichier conservant son état de navigation.
+\end{enumerate}
+
+\section{Pipeline fonctionnel}
+
+Le traitement d'un fichier suit un pipeline en quatre grandes étapes :
+
+\begin{enumerate}
+  \item \textbf{Chargement} : le fichier est projeté en mémoire (\emph{memory mapping}) plutôt que lu intégralement, ce qui rend l'ouverture instantanée quelle que soit sa taille.
+  \item \textbf{Identification et extraction structurelle} : les en-têtes sont analysés pour déterminer le format et l'architecture ; les sections, symboles et tables d'importation sont extraits sous forme de données autonomes.
+  \item \textbf{Analyses à la demande} : l'extraction de chaînes, la classification des références et le désassemblage ne sont calculés qu'à la première visite du panneau correspondant, puis conservés en cache.
+  \item \textbf{Restitution} : chaque panneau présente ses résultats avec un code couleur cohérent et des annotations de triage lorsque c'est pertinent.
+\end{enumerate}
+
+\section{Fonctionnalités attendues}
+
+\begin{itemize}
+  \item Barre d'état permanente : nom du fichier, taille, format, architecture, point d'entrée.
+  \item Sept panneaux : Hex, Strings, Refs, Sections, Symbols, Disasm, Imports.
+  \item Navigation clavier complète : changement de panneau (Tab, chiffres), défilement (j/k, flèches, pages), sauts en début et fin, aide contextuelle.
+  \item Suivi interactif des sauts et appels dans le désassemblage, avec historique de retour.
+  \item Signalement raisonné des API suspectes et des références notables.
+  \item Ouverture simultanée de plusieurs fichiers avec barre de fichiers dédiée.
+  \item Tolérance aux fichiers malformés : les panneaux indisponibles expliquent pourquoi.
+\end{itemize}
+
+\section{Contraintes}
+
+\begin{itemize}
+  \item \textbf{Analyse strictement statique} : le fichier n'est jamais exécuté. C'est une garantie de sécurité, mais aussi une limite : l'outil ne voit que ce qui est présent en clair dans le fichier.
+  \item \textbf{Lecture seule} : aucune modification ni correction (\emph{patching}) de binaire n'est prévue.
+  \item \textbf{Désassemblage x86/x86-64 uniquement} : les autres architectures (ARM, RISC-V) sont identifiées mais non désassemblées.
+  \item \textbf{Formats ELF et PE} : le format Mach-O (macOS) est hors périmètre.
+  \item \textbf{Pas de décompilation} : l'outil produit un désassemblage, non un pseudo-code source.
+  \item \textbf{Usage responsable} : l'outil est destiné à l'analyse de fichiers dont l'utilisateur a légitimement la possession ; le banc d'essai fourni ne contient aucun code malveillant.
+\end{itemize}
+
+% =============================================================================
+%  CHAPITRE 4 — ÉTUDE TECHNIQUE
+% =============================================================================
+\chapter{Étude technique}
+
+\section{Architecture globale du système}
+
+Le projet repose sur une architecture modulaire en couches, où chaque composant a une responsabilité clairement délimitée :
+
+\begin{itemize}
+  \item \textbf{Point d'entrée et terminal} : interprétation des arguments de la ligne de commande, expansion des répertoires, initialisation et restauration du terminal (mode brut, écran alternatif), avec un mécanisme de sécurité garantissant que le terminal est toujours restauré même en cas d'erreur interne.
+  \item \textbf{État de l'application et boucle d'événements} : gestion d'un ensemble de fichiers ouverts, chacun avec son panneau courant, ses positions de défilement, son curseur de désassemblage et ses caches d'analyse ; traitement des touches.
+  \item \textbf{Rendu} : construction de l'interface à chaque rafraîchissement, avec une fonction de rendu par panneau.
+  \item \textbf{Couche d'analyse binaire} : chargement et identification (\emph{loader}), extraction de chaînes (\emph{strings}), classification des références (\emph{refs}), désassemblage (\emph{disasm}), importations et exportations (\emph{pe}).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      node distance=6mm and 8mm,
+      box/.style={draw, rounded corners=2pt, minimum height=9mm, minimum width=27mm, align=center, font=\small, fill=gray!8},
+      ana/.style={box, fill=cyan!10},
+      arr/.style={-{Latex[length=2mm]}, thick}
+    ]
+    \node[box, minimum width=110mm] (cli) {Ligne de commande (\code{clap}) --- fichiers / répertoires\\ Initialisation du terminal (\code{crossterm})};
+    \node[box, minimum width=110mm, below=of cli] (app) {État de l'application : liste de fichiers ouverts, panneau courant,\\ défilement, curseur, caches --- boucle d'événements clavier};
+    \node[box, minimum width=110mm, below=of app] (ui) {Rendu \code{ratatui} : barre de fichiers, onglets, panneau courant, barre d'état};
+
+    \node[box, below=10mm of ui, xshift=-42mm, fill=yellow!15] (file) {Fichier binaire\\ (lecture seule)};
+    \node[ana, right=of file] (loader) {Loader\\ mmap + \code{object}};
+    \node[ana, right=of loader] (strings) {Strings\\ ASCII / UTF-16};
+    \node[ana, below=of loader] (disasm) {Disasm\\ \code{iced-x86}};
+    \node[ana, right=of disasm] (pe) {Imports/Exports\\ + API suspectes};
+    \node[ana, right=of strings] (refs) {Refs\\ classification};
+
+    \draw[arr] (cli) -- (app);
+    \draw[arr] (app) -- (ui);
+    \draw[arr] (ui.south) -- ++(0,-4mm) -| (loader.north);
+    \draw[arr] (file) -- (loader);
+    \draw[arr] (loader) -- (strings);
+    \draw[arr] (strings) -- (refs);
+    \draw[arr] (loader) -- (disasm);
+    \draw[arr] (loader) -- (pe);
+  \end{tikzpicture}
+  \caption{Architecture globale de \Outil}
+  \label{fig:archi}
+\end{figure}
+
+\section{Choix technologiques}
+
+\begin{itemize}
+  \item \textbf{Rust (édition 2021)} : langage système à sûreté mémoire garantie, sans ramasse-miettes, produisant un exécutable unique et autonome. Le choix est motivé à la fois par la robustesse face à des entrées hostiles et par la richesse de l'écosystème d'analyse binaire.
+  \item \textbf{\code{ratatui} + \code{crossterm}} : bibliothèque d'interface terminal de référence dans l'écosystème Rust (utilisée notamment par \code{gitui} et \code{bottom}), et sa couche d'abstraction multiplateforme pour le terminal. Elles fournissent les widgets (onglets, blocs, paragraphes, tableaux), la gestion des couleurs et des événements clavier.
+  \item \textbf{\code{object}} : bibliothèque d'analyse de formats binaires exposant une interface \emph{unifiée} pour ELF, PE, COFF et Mach-O. C'est le choix architectural le plus structurant du projet : sections, symboles, importations et exportations sont accessibles par les mêmes abstractions quel que soit le format, ce qui permet à la majorité du code d'être réellement agnostique.
+  \item \textbf{\code{iced-x86}} : désassembleur x86/x86-64 complet, rapide et exhaustif (toutes les extensions du jeu d'instructions), avec formateurs Intel, NASM, GAS et MASM. Il fournit également les métadonnées de flot de contrôle (saut, appel, retour) nécessaires à la navigation interactive.
+  \item \textbf{\code{memmap2}} : projection de fichier en mémoire. Le système d'exploitation ne charge que les pages effectivement consultées, ce qui rend l'ouverture instantanée et la consommation mémoire proportionnelle à ce qui est réellement examiné.
+  \item \textbf{\code{clap}} et \textbf{\code{anyhow}} : interprétation des arguments de ligne de commande et gestion d'erreurs contextualisées.
+\end{itemize}
+
+\section{Fondements de rétro-ingénierie mobilisés}
+
+Cette section présente les notions de rétro-ingénierie sur lesquelles repose chaque panneau de l'outil. Elles constituent le cœur de l'apprentissage réalisé durant le stage.
+
+\subsection{Anatomie d'un fichier exécutable}
+
+Un exécutable commence par une \emph{signature} (\emph{magic bytes}) qui identifie son format : \code{7F 45 4C 46} (\code{.ELF}) pour ELF, \code{4D 5A} (\code{MZ}) pour PE. Cette signature est suivie d'en-têtes décrivant l'architecture cible, le point d'entrée (adresse de la première instruction exécutée) et la localisation des structures internes.
+
+Le contenu est organisé en \textbf{sections}, chacune dotée d'un nom, d'une adresse virtuelle (l'adresse où elle sera chargée en mémoire), d'une taille et de permissions. Les conventions sont stables d'un format à l'autre : \code{.text} contient le code exécutable (lecture et exécution), \code{.data} les variables initialisées (lecture et écriture), \code{.rodata} les constantes (lecture seule, c'est là que vivent la plupart des chaînes), et \code{.bss} les variables non initialisées, qui n'occupent aucun espace dans le fichier mais en réservent en mémoire. La lecture de la table des sections est le premier réflexe de l'analyste : une section exécutable inhabituelle, une section \code{.text} anormalement petite ou une section aux permissions à la fois inscriptibles et exécutables sont autant de signaux.
+
+\subsection{Symboles : ce que le compilateur a laissé derrière lui}
+
+Les \textbf{symboles} associent des noms lisibles (\code{main}, \code{decode\_config}) à des adresses. Sous ELF, ils résident dans deux tables : \code{.symtab}, la table statique complète, et \code{.dynsym}, la table dynamique réduite aux symboles nécessaires à l'éditeur de liens à l'exécution. Un binaire \emph{strippé} a perdu la première mais conserve nécessairement la seconde, sans quoi il ne pourrait plus résoudre ses bibliothèques partagées.
+
+Sous PE, la situation est très différente : les noms de fonctions sont stockés dans des fichiers séparés (\code{.pdb}) et les exécutables distribués n'en contiennent presque jamais. Un panneau de symboles vide sur un fichier Windows n'est donc pas une anomalie mais la norme --- et l'outil le dit explicitement, en renvoyant l'analyste vers les importations, qui jouent sous Windows le rôle informatif que les symboles jouent sous Linux.
+
+\subsection{Chaînes de caractères et obfuscation}
+
+L'extraction de chaînes est la technique de triage la plus ancienne et la plus rentable : messages, chemins, URL, noms de fonctions résolues dynamiquement, tout ce que le programmeur a écrit en clair reste lisible dans le binaire. Deux encodages doivent être couverts : ASCII, universel, et UTF-16LE, l'encodage interne de Windows, dans lequel chaque caractère latin est suivi d'un octet nul --- ce qui le rend invisible à un extracteur ASCII naïf, alors que c'est précisément là que se trouvent les chemins et clés de registre des binaires Windows.
+
+Le revers de cette technique est bien connu des auteurs de logiciels malveillants : il suffit de chiffrer ou d'encoder les chaînes sensibles (par un simple XOR, par exemple) et de ne les reconstituer qu'à l'exécution pour les soustraire à l'analyse. Un panneau de chaînes étrangement pauvre pour un binaire de taille normale est donc lui-même un indicateur. Ce phénomène est illustré concrètement dans le banc d'essai du projet (chapitre 5).
+
+\subsection{Désassemblage : balayage linéaire et descente récursive}
+
+Le désassemblage traduit les octets de la section de code en instructions lisibles. Sa difficulté fondamentale tient au fait que, sur x86, les instructions sont de longueur variable (de 1 à 15 octets) et que rien ne distingue, dans le fichier, un octet de code d'un octet de données. Deux stratégies s'affrontent :
+
+\begin{itemize}
+  \item Le \textbf{balayage linéaire} (\emph{linear sweep}) décode les instructions les unes à la suite des autres depuis le début de la section. Simple, exhaustif, il couvre l'intégralité du code. Sa faiblesse : lorsqu'il rencontre des données enchâssées dans le code (tables de sauts, octets d'alignement), il les décode comme des instructions absurdes et peut rester désynchronisé sur quelques instructions avant de retrouver une frontière valide.
+  \item La \textbf{descente récursive} (\emph{recursive descent}) part du point d'entrée et ne suit que le flot de contrôle réel (sauts, appels). Elle ne décode jamais de données par erreur, mais manque tout code atteint uniquement par des sauts indirects (\code{jmp rax}, tables de fonctions), dont la cible n'est pas connue statiquement.
+\end{itemize}
+
+Les outils professionnels combinent les deux avec de nombreuses heuristiques. Pour un outil de triage, le balayage linéaire est le compromis pertinent : il est exhaustif, ses erreurs sont localisées et visibles (marquées \code{(bad)} dans l'outil), et il ne rate aucun code. Ce choix, et ses limites, sont documentés en détail dans le projet car ils constituent l'une des questions de conception les plus classiques de la rétro-ingénierie.
+
+\subsection{Flot de contrôle et navigation}
+
+Le désassembleur distingue, pour chaque instruction, si elle transfère le contrôle (saut conditionnel, saut inconditionnel, appel, retour) et, lorsque la cible est encodée directement dans l'instruction, à quelle adresse. Cette information permet deux choses : marquer visuellement les instructions de branchement et les adresses qui en sont la cible, et offrir une navigation interactive --- suivre un appel vers la fonction appelée, puis revenir. C'est le premier pas vers la reconstruction du graphe de flot de contrôle, sur laquelle reposent les références croisées et la décompilation des outils avancés.
+
+\subsection{Importations : la table d'intention}
+
+Sous Windows, presque toute action significative passe par une API documentée du système : ouvrir un processus, allouer de la mémoire, écrire dans le registre, établir une connexion. La \textbf{table d'importations} (IAT) d'un exécutable PE énumère précisément les fonctions qu'il déclare utiliser, regroupées par bibliothèque. Elle constitue la lecture la plus rentable du triage : un binaire qui importe \code{VirtualAllocEx}, \code{WriteProcessMemory} et \code{CreateRemoteThread} possède exactement les trois primitives de l'injection de code dans un processus tiers, et cela se lit sans exécuter une seule instruction.
+
+L'interprétation demande cependant de la nuance. Ces mêmes API sont utilisées légitimement par les débogueurs, les antivirus et les installateurs. Une importation isolée ne prouve rien ; c'est la \emph{combinaison} qui signifie. Inversement, un binaire qui n'importe presque rien d'autre que \code{LoadLibrary} et \code{GetProcAddress} résout probablement ses véritables API à l'exécution pour les cacher --- l'absence d'importations est alors le signal.
+
+\section{Interface utilisateur}
+
+L'interface est organisée verticalement en quatre zones : une barre de fichiers (visible dès que plusieurs fichiers sont ouverts), une barre d'onglets pour les sept panneaux, la zone de contenu, et une barre d'état permanente. La figure~\ref{fig:barre} montre les deux barres supérieures avec trois fichiers ouverts.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{barre_fichiers.png}
+  \caption{Barre de fichiers (trois échantillons ouverts) et barre d'onglets des panneaux}
+  \label{fig:barre}
+\end{figure}
+
+Le code couleur est constant d'un panneau à l'autre : adresses et décalages en cyan, octets en blanc (les octets nuls atténués), texte ASCII en vert, sections de code en jaune, permissions lecture/écriture/exécution respectivement en vert, jaune et rouge, éléments signalés en rouge avec leur justification en jaune. La figure~\ref{fig:hex} présente la vue hexadécimale sur l'échantillon \code{dropper}, où la signature \code{.ELF} est immédiatement lisible en début de fichier.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{panneau_hex.png}
+  \caption{Vue hexadécimale : décalage, octets, représentation ASCII ; la barre d'état indique format, architecture et point d'entrée}
+  \label{fig:hex}
+\end{figure}
+
+\section{Planification du projet en sprints}
+
+Le stage s'est déroulé sur \DureeStage, organisé en six sprints successifs, chacun ciblé sur un ensemble de panneaux ou de fonctionnalités. Cette découpe a permis de valider chaque brique --- chargement, vues brutes, vues structurelles, désassemblage, analyse d'intention, consolidation --- avant de passer à la suivante.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabular}{@{}p{8.2cm}cccccc@{}}
+    \toprule
+    \textbf{Sprint / livrable} & S1 & S2 & S3 & S4 & S5 & S6 \\
+    \midrule
+    Cadrage, choix techniques, squelette de l'application, chargement mmap et identification du format & $\blacksquare$ & & & & & \\
+    Interface : onglets, navigation clavier, aide ; vue hexadécimale et extraction de chaînes & & $\blacksquare$ & & & & \\
+    Tables des sections et des symboles (interface unifiée ELF/PE) & & & $\blacksquare$ & & & \\
+    Désassembleur par balayage linéaire et navigation interactive des sauts & & & & $\blacksquare$ & & \\
+    Importations/exportations avec signalement d'API, panneau de références, ouverture multi-fichiers & & & & & $\blacksquare$ & \\
+    Durcissement, tests unitaires, banc d'essai de triage, rédaction du rapport & & & & & & $\blacksquare$ \\
+    \bottomrule
+  \end{tabular}
+  \caption{Planification du projet en sprints}
+  \label{tab:sprints}
+\end{table}
+
+Cette organisation reflète directement la structure du chapitre 5 : les sections 5.1 à 5.3 correspondent aux sprints S1--S3, les sections 5.4 à 5.6 aux sprints S4--S5, et la section 5.7 au sprint S6.
+
+% =============================================================================
+%  CHAPITRE 5 — RÉALISATION ET MISE EN ŒUVRE
+% =============================================================================
+\chapter{Réalisation et mise en œuvre}
+
+\section{Chargement et identification du format}
+
+La première brique du projet est le chargement du fichier. Plutôt que de lire le fichier intégralement en mémoire, l'outil le \emph{projette} (\emph{memory mapping}) : le système d'exploitation présente le contenu du fichier comme une zone mémoire, et ne charge physiquement que les pages effectivement consultées. Un binaire de plusieurs centaines de mégaoctets s'ouvre ainsi instantanément, et seules les parties examinées coûtent de la mémoire.
+
+L'identification du format s'appuie sur la bibliothèque \code{object}, qui reconnaît la signature du fichier et donne accès, par une interface unique, au format, à l'architecture, au point d'entrée, aux sections, aux symboles et aux tables d'importation. Toutes ces informations sont copiées dans des structures autonomes au moment du chargement, de sorte que le reste de l'application n'a jamais à manipuler directement la projection mémoire.
+
+Un choix de conception important a été arrêté dès cette étape : \textbf{l'échec de l'identification n'est pas une erreur fatale}. Un fichier qui n'est ni ELF ni PE --- ou un exécutable dont les en-têtes ont été volontairement corrompus --- s'ouvre malgré tout. La barre d'état affiche la raison en rouge, les panneaux structurels indiquent qu'ils sont indisponibles, mais la vue hexadécimale et l'extraction de chaînes continuent de fonctionner sur les octets bruts. Cette propriété est essentielle en analyse de logiciels malveillants, où la corruption délibérée des en-têtes est une technique courante pour mettre en échec les outils d'analyse.
+
+\section{Interface terminal et vues brutes}
+
+L'interface a été construite avec \code{ratatui} selon le modèle classique des applications terminal : une boucle qui, à chaque itération, redessine l'intégralité de l'écran à partir de l'état courant, puis attend un événement clavier. Chaque panneau est une fonction de rendu indépendante, et l'état de navigation (panneau courant, position de défilement dans chaque panneau) est conservé par fichier ouvert.
+
+La \textbf{vue hexadécimale} (figure~\ref{fig:hex}) suit le format canonique des éditeurs hexadécimaux : décalage dans le fichier, seize octets en hexadécimal séparés en deux groupes de huit, et représentation ASCII où les caractères non imprimables sont remplacés par un point. Les octets nuls sont atténués visuellement, ce qui fait ressortir la structure du fichier : les en-têtes, les plages de données et les zones de remplissage se distinguent au premier coup d'œil.
+
+L'\textbf{extraction de chaînes} (figure~\ref{fig:strings}) parcourt l'intégralité du fichier à la recherche de séquences d'au moins quatre caractères imprimables, en deux passes : une passe ASCII, et pour les binaires PE une passe UTF-16LE qui détecte les séquences de caractères latins entrelacés d'octets nuls. Chaque chaîne est présentée avec son décalage et son encodage. Ce calcul n'est effectué qu'à la première visite du panneau, puis mis en cache.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{panneau_strings.png}
+  \caption{Panneau des chaînes sur l'échantillon \code{dropper} : les artefacts en clair sont visibles, mais aucune URL n'apparaît}
+  \label{fig:strings}
+\end{figure}
+
+\section{Vues structurelles : sections et symboles}
+
+Les tables des sections et des symboles sont les deux panneaux qui bénéficient le plus de l'interface unifiée de \code{object} : le même code les produit pour un fichier ELF et pour un fichier PE.
+
+La \textbf{table des sections} (figure~\ref{fig:sections}) présente pour chaque section son nom, son adresse virtuelle, sa taille, ses permissions et sa nature. Les permissions sont dérivées de la catégorie de la section (code, données, données en lecture seule, données non initialisées) et colorées individuellement : \code{r} en vert, \code{w} en jaune, \code{x} en rouge. Les sections exécutables sont mises en évidence en jaune, de sorte que l'analyste repère instantanément où se trouve le code --- et remarque tout aussi vite une section exécutable là où il ne devrait pas y en avoir.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{panneau_sections.png}
+  \caption{Table des sections d'un exécutable ELF : les cinq sections de code sont mises en évidence, les permissions sont colorées}
+  \label{fig:sections}
+\end{figure}
+
+La \textbf{table des symboles} (figure~\ref{fig:symbols}) fusionne les tables statique et dynamique, en indiquant la provenance de chaque entrée (\code{sym} ou \code{dyn}) et son type : fonction, objet de données, fichier source, section. Sur l'échantillon \code{dropper}, on lit directement la structure du programme --- \code{stage\_one}, \code{stage\_two}, \code{decode\_config}, \code{already\_installed} --- ainsi que les objets de données \code{ENCODED\_URL} et \code{XOR\_KEY}, dont les noms à eux seuls orientent l'analyse.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth]{panneau_symbols.png}
+  \caption{Table des symboles : fonctions du programme, objets de données et symboles dynamiques résolus par l'éditeur de liens}
+  \label{fig:symbols}
+\end{figure}
+
+Lorsque la table est vide, le message affiché dépend du format : pour un fichier PE, l'outil précise que l'absence de symboles est normale (ils résident dans un fichier \code{.pdb} séparé) et renvoie vers le panneau des importations ; pour un fichier ELF, il indique que le binaire a été strippé. Un panneau vide qui explique son vide est une décision d'ergonomie délibérée : l'analyste ne doit jamais se demander si l'outil a échoué.
+
+\section{Désassemblage et navigation du flot de contrôle}
+
+Le désassembleur constitue la brique la plus technique du projet. Il localise la première section exécutable du fichier, en extrait les octets directement depuis la projection mémoire (avec vérification des bornes, pour qu'un fichier tronqué ne puisse provoquer d'accès hors limites), puis les soumet à \code{iced-x86} en balayage linéaire, en 32 ou 64 bits selon l'architecture détectée.
+
+Pour chaque instruction, l'outil conserve son adresse, ses octets bruts, sa forme textuelle en syntaxe Intel, et --- lorsqu'il s'agit d'un saut ou d'un appel direct --- l'adresse de sa cible. Une seconde passe marque toutes les instructions qui sont la destination d'un branchement. À l'affichage (figure~\ref{fig:disasm}), les instructions de branchement suivable apparaissent en jaune, les cibles sont précédées du symbole \code{»}, et les octets que le balayage linéaire n'a pas su décoder sont signalés en rouge atténué, conformément à la limite exposée au chapitre 4.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{panneau_disasm.png}
+  \caption{Panneau de désassemblage : adresse, octets, instruction ; le saut conditionnel \code{je} est suivable et sa cible est marquée \code{»}}
+  \label{fig:disasm}
+\end{figure}
+
+La navigation repose sur un \textbf{curseur} plutôt que sur un simple défilement : les touches de déplacement sélectionnent une instruction, la fenêtre suit la sélection, et la touche Entrée sur un branchement déplace le curseur vers sa cible, après avoir empilé la position de départ. La touche Retour arrière dépile et revient. Ce mécanisme, modeste en apparence, est exactement celui par lequel un analyste suit un appel de fonction, examine la fonction appelée, et revient à l'appelant --- le geste élémentaire de la lecture de code désassemblé.
+
+\section{Importations, exportations et signalement d'intention}
+
+Le panneau des importations (figure~\ref{fig:imports}) regroupe les fonctions importées par bibliothèque d'origine et liste les exportations avec leur adresse. Sa valeur pour le triage réside dans une base de connaissances d'une cinquantaine d'API Windows, organisée par comportement : injection de code dans un processus tiers, allocation de mémoire exécutable, résolution dynamique d'API, persistance par registre ou par service, détection de débogueur, capture de frappe, communication réseau, lancement de processus, élévation de privilèges. Chaque API signalée est affichée en rouge, précédée d'un point d'exclamation, avec la raison de son signalement en jaune ; les variantes ANSI et Unicode d'une même fonction (suffixes \code{A} et \code{W}) sont normalisées.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{panneau_imports.png}
+  \caption{Panneau des importations sur un exécutable ELF : dépendances dynamiques regroupées par bibliothèque}
+  \label{fig:imports}
+\end{figure}
+
+Il importe de souligner la philosophie de ce signalement : il s'agit d'une \emph{heuristique de triage}, non d'un verdict. Un installateur légitime importe \code{CreateProcess} et \code{RegSetValueEx} ; un débogueur importe \code{WriteProcessMemory}. La documentation de l'outil insiste sur ce point, et l'interface parle de fonctions « signalées », jamais de fonctions « malveillantes ». Ce qui compte est la combinaison, et cette combinaison est laissée au jugement de l'analyste.
+
+\section{Références externes et ouverture multi-fichiers}
+
+Deux fonctionnalités ont été ajoutées au périmètre initial au cours du stage, l'une et l'autre issues de l'usage réel de l'outil.
+
+Le \textbf{panneau des références} (figure~\ref{fig:refs}) est né du constat que l'extraction de chaînes brute, sur un binaire réel, produit des centaines de lignes de bruit --- messages du compilateur, noms de symboles, fragments de tables --- parmi lesquelles les quelques chaînes intéressantes se perdent. Le panneau filtre et classifie les chaînes déjà extraites en six catégories : URL, adresses IPv4, chemins Windows, chemins Unix, clés de registre et bibliothèques. Les doublons sont regroupés avec leur nombre d'occurrences, et une annotation de triage est apposée aux références notables : clé de registre de démarrage automatique, dossier de démarrage, répertoire temporaire, adresse IP codée en dur. Les adresses réservées (\code{127.0.0.1}, \code{0.0.0.0}) sont délibérément ignorées : un outil qui signale tout finit par n'être plus lu.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{panneau_refs.png}
+  \caption{Panneau des références : clé de registre d'exécution automatique et chemins de dépôt annotés comme indicateurs de persistance}
+  \label{fig:refs}
+\end{figure}
+
+L'\textbf{ouverture multi-fichiers} répond au fait que le triage porte rarement sur un échantillon isolé. L'outil accepte désormais plusieurs chemins, ou des répertoires entiers, et présente les fichiers dans une barre dédiée. Chaque fichier conserve intégralement son état --- panneau courant, positions de défilement, curseur de désassemblage, historique de navigation, caches d'analyse --- de sorte que passer d'un échantillon à l'autre et revenir ne fait rien perdre.
+
+\section{Tests et validation}
+
+\subsection{Construction et exécution}
+
+Le projet se compile en un exécutable unique et autonome, sans dépendance à installer sur la machine d'analyse (figure~\ref{fig:build}). Une suite de tests unitaires couvre la logique la plus sujette aux erreurs subtiles : les frontières de l'extraction de chaînes (longueur minimale, chaîne terminant le fichier sans délimiteur, détection UTF-16), la classification des références, la normalisation des noms d'API, et surtout la garantie qu'un fichier texte ou un en-tête ELF tronqué produisent une erreur contrôlée et non une interruption du programme.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{build_cargo.png}
+  \caption{Compilation du projet : seuls trois avertissements de code inutilisé subsistent, sans erreur}
+  \label{fig:build}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{run_multifile.png}
+  \caption{Lancement de l'outil sur les trois échantillons du banc d'essai en une seule commande}
+  \label{fig:run}
+\end{figure}
+
+\subsection{Banc d'essai de triage}
+
+Tester un outil d'analyse de logiciels malveillants pose un problème évident : on ne manipule pas de véritables échantillons malveillants dans un cadre de stage. Un \textbf{banc d'essai} de trois programmes a donc été conçu, qui reproduisent l'\emph{apparence statique} de comportements malveillants sans en avoir aucun --- chaque « action » est un simple affichage, aucune connexion n'est ouverte, aucun fichier n'est écrit, et les adresses IP utilisées appartiennent aux plages réservées à la documentation.
+
+\begin{itemize}
+  \item \textbf{\code{dropper}} imite un programme d'installation furtif : chemins de dépôt dans un répertoire temporaire, dossier de démarrage, clé de registre d'exécution automatique. Son trait le plus instructif est une URL de second étage \textbf{encodée par XOR} dans les données du programme : elle n'apparaît pas dans le panneau des chaînes (figure~\ref{fig:strings}), mais le panneau des symboles révèle une fonction \code{decode\_config} et des objets \code{ENCODED\_URL} et \code{XOR\_KEY} (figure~\ref{fig:symbols}), et le désassemblage de cette fonction montre la boucle de décodage. C'est la démonstration concrète d'une leçon centrale de la rétro-ingénierie : \emph{un panneau de chaînes vide n'est pas une preuve d'innocence, c'est souvent une preuve d'obfuscation}.
+  \item \textbf{\code{beacon}} imite un agent de commande et contrôle : deux URL, trois adresses IP codées en dur, un agent utilisateur contrefait, et une boucle de reconnexion avec délai aléatoire (\emph{jitter}), technique réelle utilisée pour éviter les motifs de trafic réguliers. Le panneau des références en fait la synthèse immédiate ; le désassemblage de la fonction de calcul du délai offre un exercice de lecture de branchements.
+  \item \textbf{\code{control}} est un programme ordinaire de statistiques sur du texte, sans aucun artefact suspect. Il constitue le témoin de l'expérience : un outil de triage qui rendrait tout alarmant serait inutile. Sur ce binaire, les chemins système sont correctement identifiés mais non annotés, et les importations se limitent à la bibliothèque C standard.
+\end{itemize}
+
+Le banc d'essai est accompagné d'un guide qui propose à l'utilisateur de parvenir à un verdict sur chaque échantillon en n'utilisant que l'outil, puis de le confronter aux réponses. Il s'est révélé utile au-delà de son objectif initial : sa construction a mis en évidence un défaut de classification --- le chemin du dossier de démarrage Windows contient des espaces, que le classificateur de références rejetait comme du bruit --- corrigé avant même la première session d'utilisation, et couvert depuis par un test de non-régression.
+
+% =============================================================================
+%  CHAPITRE 6 — LECTURE GUIDÉE D'UN BINAIRE
+% =============================================================================
+\chapter{Lecture guidée d'un binaire avec \Outil}
+
+Ce chapitre reprend une à une les captures d'écran présentées au chapitre précédent et explique comment un analyste les lit. L'objectif est double : montrer concrètement ce que chaque panneau révèle, et illustrer le raisonnement de rétro-ingénierie qui relie ces panneaux entre eux --- car c'est la mise en relation des vues, bien plus que chacune isolément, qui produit une conclusion. L'échantillon étudié est \code{dropper}, le premier binaire du banc d'essai, ouvert avec les deux autres comme le montre la figure~\ref{fig:run}.
+
+\section{Démarche générale de triage}
+
+Avant d'entrer dans le détail, il est utile de fixer l'ordre dans lequel un analyste parcourt les panneaux. Cet ordre n'est pas celui des onglets ; il va du plus rapide au plus coûteux, et du plus général au plus précis :
+
+\begin{enumerate}
+  \item \textbf{La barre d'état}, lisible sans rien faire : format, architecture, taille, point d'entrée. Elle répond en une seconde à la question « à quoi ai-je affaire ? ».
+  \item \textbf{Les sections}, pour connaître la géographie du fichier : où est le code, où sont les données, y a-t-il quelque chose d'inhabituel dans la disposition ou les permissions.
+  \item \textbf{Les références puis les chaînes}, pour collecter les indicateurs en clair : réseau, système de fichiers, persistance.
+  \item \textbf{Les importations}, pour lire les capacités déclarées du programme.
+  \item \textbf{Les symboles}, s'ils existent, pour obtenir gratuitement la structure du programme.
+  \item \textbf{Le désassemblage}, en dernier, pour confirmer ou infirmer les hypothèses formées par les étapes précédentes, en ciblant les fonctions que les symboles ou les chaînes ont désignées.
+\end{enumerate}
+
+La vue hexadécimale n'a pas de place fixe dans cette séquence : on y revient chaque fois qu'il faut vérifier un doute, lire un en-tête, ou examiner des octets que les autres panneaux n'interprètent pas. Nous commençons cependant par elle, parce qu'elle permet d'expliquer d'où viennent toutes les informations que les autres panneaux présentent sous forme digérée.
+
+\section{Lire l'en-tête ELF dans la vue hexadécimale}
+
+La figure~\ref{fig:hex} montre les 576 premiers octets de \code{dropper}. Ces octets ne sont pas du code : ce sont les en-têtes qui décrivent le fichier au système d'exploitation. Les lire directement est un exercice classique de formation, parce que tout ce que \Outil{} affiche dans sa barre d'état et sa table des sections provient de ces quelques dizaines d'octets.
+
+\subsection{La première ligne : l'identification}
+
+La ligne de décalage \code{00000000} commence par \code{7f 45 4c 46}. Le premier octet, \code{7f}, n'est pas imprimable ; les trois suivants sont les codes ASCII des lettres E, L et F, ce que la colonne de droite confirme en affichant \code{.ELF}. C'est la signature du format : tout fichier ELF commence par ces quatre octets, et c'est sur eux que le chargement du chapitre 5 fonde son identification.
+
+Les quatre octets suivants précisent le format. \code{02} indique un binaire 64 bits (la valeur \code{01} désignerait un binaire 32 bits) ; on retrouve cette information dans la barre d'état sous la forme « x86-64 ». \code{01} indique l'ordre des octets petit-boutiste (\emph{little-endian}), c'est-à-dire que les nombres multi-octets sont stockés octet de poids faible en premier --- une convention dont il faut se souvenir pour lire tout ce qui suit. Le troisième \code{01} est la version du format, toujours 1. Le \code{00} qui suit désigne l'interface binaire du système (ici System V, la valeur par défaut sous Linux). Les octets restants de la ligne sont réservés et nuls, ce que la vue signale en les atténuant.
+
+\subsection{La deuxième ligne : type, machine, point d'entrée}
+
+La ligne \code{00000010} commence par \code{02 00}. Lu en petit-boutiste, c'est la valeur 2, qui désigne un exécutable à adresses fixes. C'est un détail révélateur : les binaires Linux modernes sont presque toujours de type 3 (objet partagé), ce qui correspond aux exécutables à position indépendante (PIE) chargés à une adresse aléatoire par l'ASLR. Un type 2 signifie que ce programme a été compilé sans PIE --- ce qui est effectivement le cas, par choix, pour que ses adresses restent stables et lisibles dans ce rapport. Sur un échantillon réel, un binaire non-PIE serait une curiosité à noter : soit une chaîne de compilation ancienne, soit un choix délibéré.
+
+Les deux octets suivants, \code{3e 00}, forment la valeur \code{0x3e}, soit 62, le code de l'architecture x86-64 dans la spécification ELF. Puis \code{01 00 00 00} est à nouveau une version. Viennent ensuite huit octets : \code{b0 10 40 00 00 00 00 00}. Lus en petit-boutiste, ils forment \code{0x4010b0}, exactement la valeur que la barre d'état affiche comme point d'entrée. L'analyste peut ainsi vérifier par lui-même que l'outil ne ment pas : le point d'entrée n'est pas une information calculée, c'est un nombre inscrit à l'octet 24 du fichier.
+
+\subsection{Les lignes suivantes : où trouver le reste}
+
+La ligne \code{00000020} contient deux autres décalages sur huit octets : \code{40 00 00 00 00 00 00 00}, soit \code{0x40} (64), position de la table des en-têtes de programme, et \code{d0 38 00 00 00 00 00 00}, soit \code{0x38d0}, position de la table des en-têtes de section. Cette seconde valeur, à 14\,544 octets du début, signifie que la table des sections se trouve tout à la fin du fichier de 16\,528 octets --- ce qui est la disposition habituelle.
+
+La ligne \code{00000030} regroupe des tailles et des compteurs sur deux octets chacun : \code{40 00} pour la taille de l'en-tête (64 octets, ce qui confirme que la table des en-têtes de programme commence bien à l'octet 64), \code{38 00} pour la taille d'une entrée de programme (56), \code{0d 00} pour leur nombre (13), \code{40 00} pour la taille d'une entrée de section (64), \code{1f 00} pour leur nombre (31), et \code{1e 00} pour l'index de la section contenant les noms des autres (30). Le lecteur attentif remarquera que la table des sections de \Outil{} en affiche 30, et non 31 : la première entrée d'une table de sections ELF est toujours une entrée nulle réservée, que l'outil omet à juste titre.
+
+À partir de la ligne \code{00000040} commencent les en-têtes de programme, qui décrivent comment charger le fichier en mémoire. La première commence par \code{06 00 00 00}, le type PHDR, suivi de \code{04 00 00 00}, des permissions de lecture seule, puis de \code{40 00 00 00 00 00 00 00}, son décalage dans le fichier. On voit se répéter, dans la colonne ASCII, des \code{@} isolés : ce sont les octets \code{40}, qui apparaissent chaque fois qu'une adresse virtuelle commence par \code{0x40}, comme toutes celles de ce binaire non-PIE chargé à \code{0x400000}. Ce motif visuel --- des \code{@} régulièrement espacés dans les premières centaines d'octets --- est une signature reconnaissable des exécutables Linux à adresses fixes, et illustre l'intérêt de la colonne ASCII même sur des données qui ne sont pas du texte.
+
+\subsection{Ce qu'il faut retenir de cette lecture}
+
+Rien de ce qui précède n'est nécessaire pour utiliser \Outil{} : la barre d'état et la table des sections le présentent déjà en clair. Mais savoir le lire a deux vertus. D'abord, c'est le seul recours lorsque le fichier est malformé et que l'outil annonce « format non reconnu » : l'analyste peut alors regarder les octets et comprendre ce qui a été corrompu --- une signature altérée, un compteur de sections aberrant, un point d'entrée hors du fichier. Ensuite, cela donne une intuition juste de ce qu'est un exécutable : non pas du code, mais un conteneur dont les premiers octets sont un plan.
+
+\section{Lire la table des sections}
+
+La figure~\ref{fig:sections} présente les 30 sections de \code{dropper}. L'analyste ne les lit pas une à une ; il cherche des groupes et des anomalies.
+
+\subsection{Les groupes}
+
+Les sections en jaune, \code{.init}, \code{.plt}, \code{.plt.sec}, \code{.text} et \code{.fini}, sont les cinq sections exécutables, toutes en \code{r-x} : lisibles et exécutables, jamais inscriptibles. Leur contiguïté (de \code{0x401000} à \code{0x4013b5}) montre qu'elles occupent un même segment mémoire. La plus importante, \code{.text}, fait 757 octets : c'est tout le code du programme, ce qui est cohérent avec un exécutable de quelques dizaines de lignes de C. \code{.init} et \code{.fini} sont exécutées respectivement avant et après \code{main} par le code de démarrage de la bibliothèque C ; \code{.plt} et \code{.plt.sec} contiennent les \emph{trampolines} par lesquels le programme appelle les fonctions de bibliothèques partagées (nous y reviendrons avec le désassemblage).
+
+Les sections en \code{r--}, \code{.interp}, \code{.rodata}, \code{.eh\_frame\_hdr} et \code{.eh\_frame}, sont en lecture seule. \code{.interp}, 28 octets, contient le chemin de l'éditeur de liens dynamique --- c'est la première chaîne du panneau des chaînes, \code{/lib64/ld-linux-x86-64.so.2}. \code{.rodata}, 683 octets à partir de \code{0x402000}, contient les constantes du programme : c'est là que résident toutes les chaînes intéressantes, et nous verrons que les décalages du panneau des chaînes le confirment.
+
+Les sections en \code{rw-}, \code{.got}, \code{.got.plt}, \code{.data} et \code{.bss}, sont inscriptibles. \code{.data} contient les variables initialisées ; \code{.bss}, 8 octets seulement, les variables non initialisées. Les deux tables GOT servent à l'édition de liens dynamique : elles contiennent les adresses des fonctions de bibliothèques, remplies au chargement.
+
+Enfin, les sections dont l'adresse virtuelle est \code{0x0} --- \code{.comment}, \code{.symtab}, \code{.strtab}, \code{.shstrtab} --- ne sont \emph{pas chargées en mémoire}. Elles n'existent que dans le fichier. \code{.symtab} et \code{.strtab}, 1\,176 et 620 octets, forment la table des symboles statique : leur seule présence indique que le binaire n'est pas strippé, ce que le panneau des symboles confirmera. Un outil de suppression de symboles les retirerait sans affecter l'exécution.
+
+\subsection{Les anomalies que l'on cherche}
+
+Sur cet échantillon, il n'y en a pas, et c'est instructif de savoir ce que l'on aurait cherché :
+
+\begin{itemize}
+  \item Une section \textbf{à la fois inscriptible et exécutable} (\code{rwx}). Aucun compilateur ne produit cela ; c'est la marque d'un empaqueteur qui décompresse du code en mémoire avant de l'exécuter.
+  \item Une section \code{.text} \textbf{anormalement petite} par rapport à la taille du fichier, accompagnée d'une grande section au nom inhabituel : le programme réel est compressé dans cette dernière.
+  \item Des \textbf{noms de sections non standard} (\code{UPX0}, \code{.packed}, ou des noms aléatoires) : là encore, signature d'un empaqueteur ou d'un protecteur.
+  \item Un \textbf{point d'entrée en dehors de \code{.text}}, par exemple dans une section de données : le programme commence par exécuter quelque chose qui n'est pas son code compilé.
+\end{itemize}
+
+Ici, le point d'entrée \code{0x4010b0} tombe exactement au début de \code{.text}, qui commence à \code{0x4010b0} : tout est à sa place.
+
+\section{Lire les chaînes et en tirer des adresses}
+
+La figure~\ref{fig:strings} liste les 106 chaînes du fichier. L'analyste les lit avec deux questions en tête : que disent-elles, et où sont-elles.
+
+\subsection{Ce qu'elles disent}
+
+Les premières lignes, aux décalages \code{0x318} à \code{0x4da}, sont l'appareillage de l'édition de liens dynamique : le chemin de l'éditeur de liens, les noms des fonctions importées (\code{puts}, \code{strlen}, \code{printf}, \code{\_\_stack\_chk\_fail}), le nom de la bibliothèque (\code{libc.so.6}) et les versions de symboles (\code{GLIBC\_2.34}, etc.). Ces chaînes sont présentes dans tout binaire Linux et n'apportent rien au triage, sinon la confirmation que le programme utilise la bibliothèque C standard. Il faut apprendre à les reconnaître pour les ignorer rapidement.
+
+Les chaînes à partir de \code{0x2020} sont celles du programme lui-même. On y lit d'emblée les trois artefacts de persistance --- le chemin dans \code{Temp}, le dossier de démarrage, la clé de registre \code{Run} --- puis un nom de valeur de registre (\code{WindowsUpdateHelper}, un nom choisi pour ressembler à un composant légitime, technique courante), un nom de mutex (\code{Global\textbackslash svc\_update\_2f8a}, les logiciels malveillants utilisent un mutex pour éviter de s'exécuter deux fois), et un chemin Unix dans \code{/var/tmp}. Viennent ensuite les messages du programme, préfixés \code{[stage1]} et \code{[stage2]}, qui décrivent en clair un déroulement en deux étapes : vérification, copie, persistance, puis « decoded endpoint ». Ce dernier message est le plus important : il annonce qu'un point de terminaison est \emph{décodé}, donc qu'il n'est pas stocké en clair. Or aucune URL n'apparaît dans la liste. L'hypothèse d'une chaîne obfusquée est formée dès cet instant.
+
+Les dernières chaînes, \code{GCC: (Ubuntu 11.4.0...)}, \code{crt1.o}, \code{\_\_abi\_tag}, sont des traces de la chaîne de compilation. Elles identifient le compilateur et sa version, information utile pour dater un échantillon ou rapprocher plusieurs fichiers d'un même auteur.
+
+\subsection{Deux chaînes étranges}
+
+Entre les artefacts de persistance et les messages, deux lignes détonnent : \code{B\textasciicircum\textasciicircum Z} au décalage \code{0x2120} et \code{Y\textasciicircum KMO} au décalage \code{0x2135}. Ce ne sont pas des mots ; ce sont des fragments de quatre et cinq caractères imprimables que l'extracteur a retenus parce qu'ils dépassent le seuil minimal. Un analyste inexpérimenté les ignore. Un analyste averti remarque qu'ils sont adjacents, séparés de 21 octets, et situés juste avant les messages du programme, là où le compilateur a placé les constantes déclarées avant elles dans le code source. Ce sont, en réalité, les seuls fragments lisibles du tableau d'octets qui contient l'URL encodée : sur ses 32 octets, quatre consécutifs puis cinq consécutifs tombent par hasard dans la plage imprimable. Le panneau des symboles va le confirmer.
+
+\subsection{Où elles sont : du décalage à l'adresse}
+
+Les décalages de la colonne de gauche sont des positions dans le \emph{fichier}. Pour les relier aux adresses \emph{mémoire} que présentent les symboles et le désassemblage, il faut passer par la table des sections. \code{.rodata} commence à l'adresse virtuelle \code{0x402000} ; dans le fichier, cette section commence au décalage \code{0x2000} (information que \code{readelf} donne et que \Outil{} utilise en interne). La relation est donc simple pour ce binaire : adresse virtuelle = décalage + \code{0x400000}. La chaîne du chemin \code{Temp}, au décalage \code{0x2020}, se trouve donc en mémoire à \code{0x402020} ; les fragments étranges, aux décalages \code{0x2120} et \code{0x2135}, en \code{0x402120} et \code{0x402135}.
+
+Cette conversion est l'une des opérations les plus fréquentes de la rétro-ingénierie, et l'une des sources d'erreur les plus courantes : sur un binaire PIE, ou sur un PE dont les sections sont alignées différemment en fichier et en mémoire, la relation n'est plus une simple addition. Elle constitue l'une des perspectives d'amélioration de l'outil : afficher les deux valeurs côte à côte.
+
+\section{Lire le panneau des références}
+
+La figure~\ref{fig:refs} est le condensé du précédent : six références, dont trois annotées. Sa lecture est immédiate et c'est son but.
+
+La clé \code{SOFTWARE\textbackslash Microsoft\textbackslash Windows\textbackslash CurrentVersion\textbackslash Run} est annotée « autorun key --- persistence ». Toute valeur inscrite sous cette clé désigne un programme lancé à chaque ouverture de session : c'est le mécanisme de persistance le plus ancien et le plus répandu sous Windows, référencé dans la matrice MITRE ATT\&CK sous la technique T1547.001. Sa seule présence dans un binaire suffit à orienter l'analyse.
+
+Les deux chemins Windows sont annotés « writable location often used for dropped files ». Le premier pointe vers un exécutable dans un répertoire temporaire : c'est l'endroit où un programme d'installation furtif copie sa charge utile, parce que tout utilisateur peut y écrire sans privilèges. Le second est le dossier de démarrage automatique de l'utilisateur, second mécanisme de persistance, redondant avec la clé de registre --- une redondance elle-même typique.
+
+Le chemin Unix \code{/var/tmp/.cache-update} n'est pas annoté, mais mérite un regard : un nom commençant par un point est caché des listages de répertoire ordinaires, et \code{/var/tmp} survit aux redémarrages contrairement à \code{/tmp}. Les deux bibliothèques, enfin, sont les dépendances normales de tout programme Linux et confirment simplement que rien d'exotique n'est chargé.
+
+Le panneau ne montre \emph{aucune} URL ni adresse IP. Rapproché du message « decoded endpoint » lu dans les chaînes, ce silence est la confirmation la plus nette qu'un point de terminaison réseau existe mais a été soustrait à l'analyse statique. Le panneau des références ne peut pas le voir ; il ne prétend pas le voir ; et c'est précisément ce que l'analyste doit retenir.
+
+\section{Lire la table des symboles}
+
+La figure~\ref{fig:symbols} est, sur cet échantillon, le panneau le plus généreux : 53 symboles, parce que le binaire n'est pas strippé. Sur un échantillon réel, il serait le plus souvent vide ; savoir l'exploiter quand il ne l'est pas fait gagner des heures.
+
+\subsection{Les symboles à l'adresse zéro}
+
+Les premières lignes ont toutes l'adresse \code{0x0} et la taille 0. Ce ne sont pas des symboles définis dans ce fichier : ce sont des \emph{références} à des symboles définis ailleurs, que l'éditeur de liens dynamique résoudra au chargement. Les entrées \code{sym} portent un suffixe de version (\code{puts@GLIBC\_2.2.5}), les entrées \code{dyn} le même nom sans suffixe : ce sont les mêmes fonctions vues depuis les deux tables. Leur liste --- \code{\_\_libc\_start\_main}, \code{puts}, \code{strlen}, \code{\_\_stack\_chk\_fail}, \code{printf} --- est exactement celle du panneau des importations, ce qui n'est pas une coïncidence : sous ELF, les importations \emph{sont} les symboles dynamiques non définis.
+
+Les quatre entrées de type \code{file} (\code{crt1.o}, \code{crtstuff.c}, \code{dropper.c}) sont les noms des fichiers sources et objets qui ont été liés pour former l'exécutable. \code{dropper.c} livre le nom du fichier source original --- une information qu'un auteur soucieux de discrétion aurait fait disparaître, et qui, sur un échantillon réel, peut trahir un nom de projet, un nom d'utilisateur ou un chemin de compilation.
+
+\subsection{Les symboles définis}
+
+Les fonctions à partir de \code{0x401000} sont celles du fichier. Les premières, \code{\_init}, \code{\_start}, \code{deregister\_tm\_clones}, \code{register\_tm\_clones}, \code{\_\_do\_global\_dtors\_aux}, \code{frame\_dummy}, sont le code de démarrage inséré par le compilateur dans tout programme C ; il faut apprendre à les reconnaître pour ne pas perdre de temps à les lire. \code{\_start}, à \code{0x4010b0}, est le véritable point d'entrée --- la même adresse que celle de la barre d'état --- qui prépare l'environnement puis appelle \code{main}.
+
+Puis viennent, entre \code{0x401196} et \code{0x401367}, les cinq fonctions écrites par l'auteur : \code{decode\_config} (124 octets), \code{already\_installed} (45), \code{stage\_one} (176), \code{stage\_two} (120) et \code{main} (62). Leurs noms seuls racontent le programme : deux étapes, une vérification d'installation préalable, et une fonction de \emph{décodage de configuration}. Cette dernière est celle que l'analyste ira lire en premier dans le désassemblage, parce que c'est elle qui produit la chaîne que les autres panneaux n'ont pas pu voir. Les tailles sont également parlantes : 124 octets pour une fonction de décodage, c'est une boucle courte, pas un algorithme de chiffrement sérieux.
+
+\subsection{Les objets de données}
+
+Les symboles de type \code{object} sont les variables globales. Deux d'entre eux ferment l'enquête ouverte par les chaînes étranges : \code{ENCODED\_URL}, 32 octets à \code{0x402120}, et \code{XOR\_KEY}, 1 octet à \code{0x402140}. L'adresse \code{0x402120} est exactement celle que nous avons calculée pour le fragment \code{B\textasciicircum\textasciicircum Z} ; les 32 octets couvrent jusqu'à \code{0x402140}, ce qui englobe le second fragment à \code{0x402135}. Les deux chaînes étranges sont donc bien les parties fortuitement lisibles d'un tableau de 32 octets nommé \emph{URL encodée}, immédiatement suivi d'un octet nommé \emph{clé XOR}.
+
+Un dernier détail achève la démonstration. Dans le panneau des chaînes, la ligne au décalage \code{0x2140} se lit \code{*[stage1] checking mutex \%s}. L'astérisque initial ne fait pas partie du message : c'est l'octet \code{0x2a}, valeur de \code{XOR\_KEY}, qui se trouve stocké juste avant le premier message et que l'extracteur a agrégé à la chaîne suivante parce qu'il est imprimable. La clé de l'obfuscation est ainsi visible en clair dans le panneau des chaînes, pour qui sait qu'il faut la chercher --- et l'analyste dispose désormais, sans avoir lu une seule instruction, de tout ce qu'il faut pour décoder l'URL à la main : 32 octets et une clé d'un octet.
+
+\section{Lire le désassemblage}
+
+La figure~\ref{fig:disasm} montre la section \code{.init}, décodée en huit instructions. Cette section est courte, et sa lecture est un bon exercice parce qu'elle contient, en miniature, plusieurs motifs que l'on retrouve partout.
+
+\subsection{Une remarque préalable}
+
+Le lecteur attentif aura noté que le panneau affiche \code{.init} et non \code{.text}. Au moment de la capture, l'outil désassemblait la \emph{première} section exécutable rencontrée dans la table ; \code{.init} précède \code{.text}. C'est un comportement correct mais peu commode, corrigé depuis : l'outil privilégie maintenant la section nommée \code{.text} lorsqu'elle existe. Cette capture est conservée telle quelle parce que \code{.init} est un excellent support de lecture, et parce que documenter honnêtement un défaut découvert à l'usage fait partie de la démarche de ce rapport.
+
+\subsection{Les colonnes}
+
+Chaque ligne présente, de gauche à droite, un marqueur, l'adresse, les octets bruts, et l'instruction. L'adresse \code{401000} est celle de la section \code{.init} dans la table des sections. Les octets bruts montrent la longueur variable des instructions x86 : quatre octets pour la première, trois pour la deuxième, sept pour la troisième, un seul pour la dernière. Ce sont ces longueurs variables qui rendent le désassemblage difficile et qui font qu'un balayage linéaire, s'il démarre au mauvais octet, peut produire des instructions absurdes pendant plusieurs lignes.
+
+\subsection{Les instructions}
+
+\code{endbr64} est la première instruction. Elle ne fait rien fonctionnellement ; c'est un marqueur de la technologie Intel CET (\emph{Control-flow Enforcement Technology}), qui indique au processeur qu'il est légitime d'arriver ici par un saut indirect. Sa présence au début de chaque fonction est le signe d'un compilateur moderne avec les protections de flot de contrôle activées. Son absence dans un binaire récent serait, à l'inverse, une information.
+
+\code{sub rsp, 8} soustrait 8 au pointeur de pile. Ce n'est pas pour réserver de l'espace : c'est pour \emph{aligner} la pile sur 16 octets avant un appel, exigence de la convention d'appel x86-64. On le retrouve en fin de fonction annulé par \code{add rsp, 8}. Ce couple d'instructions est le prologue et l'épilogue minimal d'une fonction.
+
+\code{mov rax, [403FF8h]} charge dans le registre \code{rax} le contenu de l'adresse \code{0x403ff8}. Cette adresse mérite d'être située : la table des sections place \code{.got} à \code{0x403ff0} pour 16 octets ; \code{0x403ff8} en est la seconde entrée. Le programme lit donc une entrée de la Global Offset Table, c'est-à-dire l'adresse d'un symbole externe résolue par l'éditeur de liens dynamique. Lequel ? Le panneau des symboles ne montre qu'un seul symbole externe qui ne soit pas une fonction ordinaire : \code{\_\_gmon\_start\_\_}, de type \code{other}. C'est un symbole \emph{faible} lié au profilage \code{gprof}, présent dans tous les binaires compilés par GCC, et qui vaut zéro lorsque le profilage n'est pas activé.
+
+\code{test rax, rax} suivi de \code{je short 401016h} est le motif d'un test de nullité : \code{test} positionne les indicateurs selon la valeur de \code{rax}, et \code{je} (\emph{jump if equal}, ici équivalent à \emph{jump if zero}) saute si elle est nulle. La ligne est en jaune parce que c'est un branchement à cible connue ; la ligne \code{401016} est marquée \code{»} parce qu'elle en est la destination. Appuyer sur Entrée déplace le curseur de l'une à l'autre.
+
+\code{call rax}, exécuté seulement si le saut n'a pas eu lieu, appelle la fonction dont l'adresse est dans \code{rax}. C'est un \emph{appel indirect} : la cible n'est pas écrite dans l'instruction, elle est dans un registre. Le panneau ne le colore pas en jaune et ne propose pas de le suivre, précisément parce que sa destination n'est pas connaissable statiquement --- la limite du balayage linéaire et de la descente récursive exposée au chapitre 4, rencontrée ici sur un cas concret.
+
+L'ensemble se lit donc en une phrase : « si le crochet de profilage existe, l'appeler ». C'est le code standard que GCC place dans \code{.init} de tout programme, et l'analyste qui le reconnaît passe à la suite sans s'y attarder.
+
+\subsection{Ce que montrerait \code{.text}}
+
+En ouvrant la section \code{.text} et en se plaçant à \code{0x401196}, adresse de \code{decode\_config} donnée par les symboles, l'analyste trouverait une boucle : chargement d'un octet depuis \code{0x402120}, opération \code{xor} avec la valeur lue en \code{0x402140}, stockage du résultat, incrément d'un compteur, comparaison, saut conditionnel vers le début de la boucle. Ce motif --- charger, \code{xor} avec une constante, stocker, boucler --- est la signature universelle de l'obfuscation par XOR à clé fixe, la plus élémentaire et la plus répandue, parce qu'elle tient en trois instructions et que sa clé se cache n'importe où. Le reconnaître dans un désassemblage est l'une des premières compétences que développe un analyste, et le banc d'essai a été conçu pour l'exercer.
+
+\section{Lire le panneau des importations}
+
+La figure~\ref{fig:imports} présente six importations réparties en deux bibliothèques. Sur un binaire ELF, ce panneau est moins riche que sur un PE --- il n'y a pas d'API Windows à signaler --- mais sa lecture suit la même logique.
+
+\code{libc.so.6} fournit cinq fonctions. \code{\_\_libc\_start\_main} est appelée par \code{\_start} pour initialiser la bibliothèque et lancer \code{main} ; elle est dans tout programme C. \code{printf} et \code{puts} sont des fonctions d'affichage --- \code{puts} apparaît parce que le compilateur remplace automatiquement un \code{printf} sans format par un \code{puts} plus rapide. \code{strlen} calcule la longueur d'une chaîne : c'est la seule fonction qui suggère un traitement de chaîne, et elle correspond à la mesure de l'URL décodée dans \code{stage\_two}. \code{\_\_stack\_chk\_fail} est appelée si un dépassement de tampon est détecté sur la pile : sa présence signale que le binaire a été compilé avec la protection \emph{stack canary}, information de sécurité utile.
+
+La seconde « bibliothèque » n'a pas de nom et ne contient que \code{\_\_gmon\_start\_\_}. Ce n'est pas une erreur d'affichage : ce symbole faible n'est rattaché à aucune bibliothèque particulière dans les métadonnées du fichier, et l'outil le présente donc sous une entrée anonyme. C'est le même symbole que nous avons vu lu depuis la GOT dans \code{.init}.
+
+Ce que ce panneau dit, in fine, est ce qu'il ne contient pas. Aucune fonction réseau (\code{socket}, \code{connect}, \code{send}), aucune fonction d'accès au système de fichiers (\code{fopen}, \code{write}), aucun \code{system} ni \code{execve}. Le programme qui parle de copier un fichier, de modifier le registre et de contacter un serveur n'importe rien qui le lui permette. C'est la preuve, par les importations, que cet échantillon est un leurre inoffensif --- et c'est exactement le raisonnement qu'un analyste appliquerait à un échantillon réel pour distinguer les capacités déclarées des capacités réelles. Sur un vrai programme d'installation furtif, ce panneau contiendrait ces fonctions, ou bien serait suspicieusement vide au profit de \code{dlopen} et \code{dlsym}, les équivalents Linux de \code{LoadLibrary} et \code{GetProcAddress}.
+
+\section{Lire la compilation et le lancement}
+
+Les figures~\ref{fig:build} et~\ref{fig:run} sortent du cadre de l'analyse, mais elles méritent un mot parce qu'elles montrent l'outil tel qu'il est réellement produit et lancé, sans retouche.
+
+La compilation (figure~\ref{fig:build}) s'achève en 0,28 seconde --- une compilation incrémentale, les dépendances ayant déjà été construites --- avec trois avertissements et aucune erreur. Les avertissements sont ceux du compilateur Rust sur du code inutilisé : deux types importés mais non référencés, une variable déclarée modifiable sans l'être, un champ de structure jamais lu. Aucun n'affecte le fonctionnement ; ils témoignent de la sévérité du compilateur Rust, qui signale tout ce qui pourrait indiquer un oubli. Ils ont été nettoyés depuis.
+
+Le lancement (figure~\ref{fig:run}) montre la commande complète : l'exécutable reçoit les trois chemins du banc d'essai et les ouvre dans une même session, ce que la barre de fichiers de la figure~\ref{fig:barre} reflète. Le fichier courant est mis en évidence en magenta ; les flèches gauche et droite passent de l'un à l'autre, et chaque fichier conserve l'onglet et la position où on l'a laissé.
+
+\section{Synthèse : le verdict et son raisonnement}
+
+Au terme de cette lecture, le verdict sur \code{dropper} se formule ainsi, et chaque élément en est traçable à un panneau :
+
+\begin{itemize}
+  \item Exécutable Linux x86-64 à adresses fixes, non strippé, compilé avec GCC 11.4 (barre d'état, sections, chaînes, symboles).
+  \item Contient des artefacts de persistance Windows --- clé \code{Run}, dossier de démarrage, chemin de dépôt temporaire --- ce qui, pour un binaire Linux, est en soi incohérent et suggère un échantillon de test ou un programme multiplateforme (références).
+  \item Annonce un point de terminaison réseau décodé à l'exécution, absent des chaînes en clair (chaînes, références).
+  \item Contient un tableau de 32 octets nommé \code{ENCODED\_URL} et une clé d'un octet nommée \code{XOR\_KEY}, ainsi qu'une fonction \code{decode\_config} de 124 octets (symboles) ; les fragments lisibles du tableau et la clé elle-même sont visibles dans les chaînes pour qui sait les chercher.
+  \item N'importe aucune fonction lui permettant d'écrire un fichier, de modifier une configuration ou d'ouvrir une connexion (importations) : les comportements décrits ne sont pas implémentés.
+\end{itemize}
+
+Conclusion : un programme qui \emph{ressemble} à un dropper, en possède les indicateurs et en cache l'adresse de second étage par un XOR élémentaire, mais qui n'en a pas les capacités --- ce qu'il est, par construction. Sur un échantillon réel, le même parcours aurait produit un verdict différent au dernier point, et c'est ce dernier point, la confrontation des indicateurs aux capacités, qui distingue le triage sérieux de la simple lecture de chaînes.
+
+Ce chapitre montre enfin ce que l'outil ne fait pas à la place de l'analyste : il n'a pas relié les fragments de chaînes au symbole \code{ENCODED\_URL}, il n'a pas identifié l'astérisque comme la clé, il n'a pas nommé le motif XOR. Il a présenté les faits de façon à ce que ces rapprochements soient possibles en quelques minutes. Automatiser certains d'entre eux --- lier une chaîne au symbole qui la contient, signaler une boucle XOR --- figure parmi les perspectives du chapitre suivant.
+
+% =============================================================================
+%  CHAPITRE 7 — ANALYSE DU PROJET
+% =============================================================================
+\chapter{Analyse du projet}
+
+\section{Analyse des résultats obtenus}
+
+Le projet a permis de réaliser un outil d'inspection de binaires complet et cohérent, structuré autour de sept panneaux complémentaires et d'une couche d'analyse à cinq modules aux responsabilités bien délimitées. L'ensemble des objectifs fixés au chapitre 1 a été atteint, et le périmètre initial a été dépassé sur deux points (références externes, multi-fichiers).
+
+Les résultats obtenus illustrent directement les objectifs du projet :
+
+\begin{itemize}
+  \item \textbf{Unification des formats} : la majorité de la couche d'analyse traite indifféremment ELF et PE. Seul le signalement d'API est spécifique à Windows, ce qui correspond à une réalité du domaine et non à une limite de conception.
+  \item \textbf{Robustesse vérifiée} : les fichiers non reconnus, les fichiers texte et les en-têtes tronqués s'ouvrent sans interruption, avec dégradation explicite des panneaux concernés. Cette propriété est couverte par des tests automatisés.
+  \item \textbf{Efficacité du triage} : sur le banc d'essai, chaque échantillon est correctement caractérisé en quelques secondes, et l'échantillon témoin n'est pas signalé à tort. L'obfuscation par XOR du \code{dropper} est détectable par la combinaison des panneaux des symboles et du désassemblage, exactement comme le ferait un analyste.
+  \item \textbf{Performance} : la projection mémoire et le calcul à la demande rendent l'ouverture instantanée ; des plafonds sur le nombre de chaînes et d'instructions conservées, signalés dans l'interface lorsqu'ils sont atteints, garantissent un comportement maîtrisé sur des fichiers très volumineux.
+\end{itemize}
+
+\section{Difficultés rencontrées}
+
+\begin{itemize}
+  \item \textbf{Appropriation de Rust et de son modèle de propriété} : la structure de l'application --- un état partagé entre la boucle d'événements et le rendu, des analyses mises en cache qui empruntent les données du fichier --- s'est heurtée à plusieurs reprises au vérificateur d'emprunts du compilateur. La solution retenue, copier les métadonnées dans des structures autonomes dès le chargement plutôt que de conserver des références vers la projection mémoire, s'est finalement révélée être aussi la meilleure architecture.
+  \item \textbf{Environnement de compilation} : l'installation de la chaîne d'outils Rust sous Windows requiert les outils de compilation Visual C++ pour l'édition de liens, prérequis volumineux et peu documenté pour un débutant.
+  \item \textbf{Comportement du terminal Windows} : les terminaux Windows émettent un événement à l'appui \emph{et} au relâchement de chaque touche, ce qui faisait réagir l'interface deux fois. Le filtrage sur le seul événement d'appui a résolu le problème, mais son diagnostic a demandé du temps.
+  \item \textbf{Frontières de l'analyse statique} : concevoir un signalement d'API et de références utile sans qu'il devienne un générateur d'alertes injustifiées a exigé plusieurs itérations et le recours à un échantillon témoin.
+  \item \textbf{Bug révélé par le banc d'essai} : le rejet des chaînes contenant des espaces, pertinent pour les URL et les chemins Unix, faisait manquer les chemins Windows les plus significatifs. Cette erreur n'aurait pas été détectée sans un jeu de test réaliste.
+\end{itemize}
+
+\section{Limites du projet}
+
+Les limites suivantes sont de trois natures différentes, qu'il importe de distinguer : certaines sont \emph{fondamentales}, inhérentes à toute analyse statique et qu'aucun outil ne peut lever ; d'autres tiennent au \emph{périmètre} choisi pour le stage et pourraient être levées par un travail supplémentaire ; les dernières sont des \emph{approximations} de conception, acceptées en connaissance de cause. Toutes sont documentées dans l'outil lui-même --- dans les messages affichés lorsqu'un panneau est vide ou indisponible, et dans les commentaires du code --- afin que l'analyste les ait à l'esprit au moment où elles s'appliquent.
+
+\subsection{Limites fondamentales de l'approche}
+
+\paragraph{Pas de reconstitution du code source.}
+\Outil{} produit un désassemblage, c'est-à-dire la forme textuelle des instructions machine, et non le code source du programme. Il est fondamentalement impossible de retrouver le code source original à partir d'un seul fichier \code{.exe} ou ELF, et il faut comprendre pourquoi pour ne pas attendre de l'outil ce qu'il ne peut donner. La compilation est une transformation \emph{à perte} : les noms de variables et de fonctions locales sont remplacés par des adresses et des positions sur la pile ; les commentaires disparaissent entièrement ; les types (une structure, un tableau, une chaîne) deviennent de simples décalages mémoire ; les boucles \code{for}, \code{while} et les conditions \code{if} sont toutes réduites au même vocabulaire de comparaisons et de sauts ; et l'optimiseur réordonne, fusionne, déroule ou supprime des portions de code de sorte que la correspondance ligne à ligne avec la source n'existe plus. Ce qui subsiste dans un binaire est \emph{ce que le programme fait}, jamais \emph{comment il a été écrit}.
+
+Les décompilateurs (Ghidra, IDA Hex-Rays, Binary Ninja) tentent de remonter cette pente en produisant un \emph{pseudo-code} en syntaxe proche du C. Ce pseudo-code est une aide à la lecture précieuse, mais ce n'est pas le code d'origine : les variables s'appellent \code{var\_18} ou \code{iVar3}, les types sont devinés et souvent faux, les structures sont aplaties, et une fonction de vingt lignes en source peut en produire cent en pseudo-code --- ou l'inverse. Son interprétation exige elle-même une expertise réelle. La décompilation est explicitement hors du périmètre de ce projet, et quand bien même elle y serait, la « récupération du code source » resterait une impossibilité de principe.
+
+\paragraph{L'analyse statique ne voit que ce qui est présent en clair.}
+C'est la limite la plus importante, et elle a une conséquence pratique majeure : \emph{l'absence de signal n'est pas un signal d'innocence}. Trois techniques courantes exploitent cette limite. L'\textbf{empaquetage} (UPX, Themida, VMProtect et d'innombrables variantes) compresse ou chiffre le programme réel et l'enveloppe dans un petit code de décompression : le fichier ne présente alors que quelques chaînes, une poignée d'importations et une section de code minuscule, et le programme véritable n'apparaît qu'en mémoire, après décompression, où seule l'analyse dynamique peut l'observer. Le \textbf{chiffrement des chaînes}, illustré dans le banc d'essai par un simple XOR, soustrait les indicateurs au panneau des chaînes ; les variantes réelles utilisent des clés par chaîne, du RC4 ou de l'AES, et déchiffrent chaque chaîne juste avant son usage. La \textbf{résolution dynamique d'API}, enfin, remplace la table d'importations par des appels à \code{GetProcAddress} sur des noms de fonctions eux-mêmes chiffrés ou hachés : le panneau des importations ne montre plus que les deux ou trois fonctions nécessaires à cette résolution. Dans les trois cas, \Outil{} affiche fidèlement ce que contient le fichier ; c'est à l'analyste de reconnaître, dans cette pauvreté même, la marque d'une dissimulation. L'outil l'y aide en le disant explicitement dans ses messages d'état vide, et la mesure d'entropie prévue en perspective donnera un indicateur direct d'empaquetage.
+
+\paragraph{Capacité n'est pas comportement.}
+Même sur un binaire non obfusqué, l'analyse statique montre ce qu'un programme \emph{peut} faire, pas ce qu'il \emph{fait}. Une importation de \code{CreateRemoteThread} prouve que le code de l'injection est présent ; elle ne dit pas s'il est exécuté, dans quelles conditions, ni sur quel processus. Une URL en clair peut être un point de commande, un serveur de mise à jour légitime, ou une chaîne morte héritée d'une version antérieure. Seule l'exécution contrôlée en bac à sable lève cette ambiguïté, et elle est hors périmètre par conception --- le choix du statique étant précisément ce qui rend l'outil sûr à utiliser sur n'importe quel fichier.
+
+\subsection{Limites de périmètre}
+
+\paragraph{Désassemblage x86/x86-64 uniquement.}
+Le désassembleur retenu, \code{iced-x86}, est spécialisé et excellent sur la famille x86, mais ne connaît qu'elle. Les binaires ARM64, désormais courants (Windows sur ARM, serveurs, Apple Silicon sous Linux), sont correctement identifiés et analysés dans tous les panneaux sauf celui du désassemblage, qui affiche un message explicite. Lever cette limite suppose d'intégrer un désassembleur multi-architectures et d'adapter l'extraction des cibles de branchement, dont l'encodage diffère selon le jeu d'instructions.
+
+\paragraph{Exécutables .NET non détectés.}
+Un programme .NET est un fichier PE valide, mais sa section de code contient du bytecode CIL et des métadonnées, non du code x86 natif ; le code natif n'est produit qu'à l'exécution par le compilateur à la volée. Le balayage linéaire décode alors ces octets comme des instructions x86 dénuées de sens, sans que rien ne le signale. Le symptôme est reconnaissable --- une table d'importations réduite à \code{mscoree.dll} et une seule fonction, \code{\_CorExeMain} --- mais l'outil ne le détecte pas encore automatiquement. C'est une limite de périmètre facile à lever, et prioritaire, car elle produit aujourd'hui un désassemblage trompeur plutôt qu'un message.
+
+\paragraph{Absence de références croisées et de reconstruction des fonctions.}
+L'outil permet de suivre un saut vers sa cible, mais pas l'inverse : savoir quelles instructions appellent une fonction donnée --- l'opération que les analystes appellent \emph{xrefs} et qu'ils exécutent des dizaines de fois par session --- n'est pas encore possible. De même, le désassemblage est présenté comme une liste continue d'instructions, sans délimitation des fonctions ni graphe de flot de contrôle. Ces deux capacités sont les fondations sur lesquelles reposent toutes les analyses avancées, et elles constituent la première perspective de la section suivante.
+
+\paragraph{Format Mach-O non pris en charge.}
+Les exécutables macOS et iOS ne sont pas traités, bien que la bibliothèque \code{object} les reconnaisse. Le travail restant est modeste pour les sections et symboles, plus conséquent pour les importations dont le mécanisme diffère.
+
+\subsection{Approximations de conception}
+
+\paragraph{Limites du balayage linéaire.}
+Comme exposé au chapitre 4, le balayage linéaire décode les données enchâssées dans le code comme des instructions erronées et peut rester désynchronisé sur quelques instructions. L'outil marque ces décodages en rouge atténué, mais ne tente pas de les corriger. Un compilateur moderne produit peu de données dans \code{.text}, de sorte que l'effet est marginal sur les binaires ordinaires ; il devient significatif sur du code écrit à la main ou délibérément conçu pour tromper les désassembleurs (\emph{anti-disassembly}), technique classique des logiciels malveillants qui insèrent des octets parasites après des sauts inconditionnels.
+
+\paragraph{Caractère heuristique du signalement.}
+Les API et références signalées sont des pistes fondées sur des listes de connaissances constituées à la main, pas des détections. Elles ont deux modes d'échec symétriques. Les \emph{faux positifs} : un installateur, un débogueur ou un antivirus importe légitimement la plupart des API signalées, et un programme qui écrit un fichier de configuration dans \code{AppData} n'est pas un dropper. Les \emph{faux négatifs} : une technique nouvelle, une API rare, un chemin inhabituel ne figurent dans aucune liste. L'outil compense en affichant toujours la \emph{raison} du signalement, en ne parlant jamais de malveillance, et en laissant la combinaison des signaux au jugement de l'analyste --- mais il ne faut pas attendre de lui une décision.
+
+\paragraph{Détection UTF-16 restreinte aux caractères latins.}
+Le détecteur UTF-16LE reconnaît les séquences « caractère ASCII, octet nul », ce qui couvre les chemins, URL et clés de registre en caractères latins. Il manque les chaînes Windows en cyrillique, en arabe ou en caractères chinois, dont l'octet de poids fort n'est pas nul. Sur un échantillon dont les messages ne sont pas en langue latine, une partie des chaînes reste donc invisible.
+
+\paragraph{Permissions de sections approximées.}
+Les permissions affichées (\code{r}, \code{w}, \code{x}) sont dérivées de la \emph{catégorie} de section fournie par l'interface unifiée de \code{object} --- code, données, données en lecture seule --- et non des drapeaux exacts propres à chaque format (\code{sh\_flags} en ELF, \code{Characteristics} en PE). Le résultat est juste pour toutes les sections conventionnelles, mais une section aux permissions délibérément anormales (une section de données marquée exécutable par un empaqueteur) serait affichée selon sa catégorie apparente et non selon ses drapeaux réels. C'est précisément le cas où l'information exacte aurait le plus de valeur, et la lecture des drapeaux bruts par format figure dans les perspectives.
+
+\paragraph{Décalages et adresses non mis en correspondance.}
+Le panneau des chaînes et la vue hexadécimale raisonnent en \emph{décalages dans le fichier} ; les panneaux des symboles et du désassemblage raisonnent en \emph{adresses virtuelles}. La conversion, effectuée à la main au chapitre 6, dépend de la disposition des sections et n'est pas affichée par l'outil. Sur un binaire PIE ou un PE dont l'alignement en fichier diffère de l'alignement en mémoire, cette conversion est source d'erreurs, et son automatisation --- afficher les deux valeurs côte à côte et permettre de sauter de l'une à l'autre --- est une amélioration à faible coût et fort bénéfice.
+
+\section{Perspectives d'amélioration}
+
+\Outil{} est un projet que je poursuis au-delà du stage. Les évolutions envisagées, par ordre de priorité :
+
+\begin{itemize}
+  \item \textbf{Références croisées (xrefs)} : inverser la table des cibles de branchement pour répondre à « qui appelle cette fonction ? », l'opération la plus courante de la rétro-ingénierie après le suivi de saut.
+  \item \textbf{Détection de fonctions et désassemblage hybride} : combiner le balayage linéaire avec une descente récursive depuis le point d'entrée et les symboles connus, afin de délimiter les fonctions et de réduire les décodages erronés.
+  \item \textbf{Mesure d'entropie par section} : une section à forte entropie est le signe caractéristique d'un exécutable empaqueté ou chiffré ; l'afficher dans la table des sections offrirait un détecteur d'empaquetage immédiat.
+  \item \textbf{Détection des exécutables .NET} et affichage d'un avertissement explicite plutôt qu'un désassemblage x86 inexploitable.
+  \item \textbf{Recherche et saut à une adresse} : rechercher une chaîne, un octet ou un symbole, et positionner directement le désassemblage ou la vue hexadécimale à une adresse donnée.
+  \item \textbf{Liaison entre panneaux} : depuis une chaîne ou un symbole, ouvrir la vue hexadécimale ou le désassemblage au décalage correspondant.
+  \item \textbf{Empreintes et indicateurs} : calcul des empreintes MD5, SHA-256 et \emph{imphash} (empreinte de la table d'importations, très utilisée pour regrouper des familles de logiciels malveillants), et export des indicateurs de compromission dans un format exploitable.
+  \item \textbf{Informations PE avancées} : horodatage de compilation, en-tête \emph{Rich}, rappels TLS, ressources, signature Authenticode.
+  \item \textbf{Prise en charge d'autres architectures} pour le désassemblage (ARM64 en priorité), par l'intégration d'un désassembleur multi-architectures.
+  \item \textbf{Mode rapport} : une exécution non interactive produisant, pour un répertoire d'échantillons, un tableau récapitulatif (format, architecture, nombre d'API signalées, références notables), pour le triage de masse.
+  \item \textbf{Règles de détection} : intégration de règles YARA pour confronter chaque échantillon à des signatures connues.
+  \item \textbf{Prise en charge du format Mach-O}, rendue simple par la bibliothèque \code{object} qui le reconnaît déjà.
+\end{itemize}
+
+% =============================================================================
+%  CONCLUSION GÉNÉRALE
+% =============================================================================
+\chapter*{Conclusion générale}
+\addcontentsline{toc}{chapter}{Conclusion générale}
+
+Ce projet de stage s'inscrit dans un contexte où le triage rapide de fichiers exécutables inconnus est une étape incontournable de la réponse à incident et de l'analyse de logiciels malveillants, et où les outils disponibles sont soit trop lourds pour un premier regard, soit trop fragmentés pour offrir une vue d'ensemble. L'objectif principal était de concevoir et développer un outil d'inspection statique léger, entièrement pilotable au clavier depuis un terminal, réunissant dans une interface unique les vues indispensables au triage d'un binaire ELF ou PE.
+
+Pour atteindre cet objectif, une architecture modulaire a été mise en place, articulée autour d'une couche d'analyse à cinq composants --- chargement et identification unifiée des formats, extraction de chaînes, classification des références, désassemblage par balayage linéaire, analyse des importations avec signalement d'intention --- et d'une interface terminal à sept panneaux, capable de traiter plusieurs fichiers dans une même session et de dégrader gracieusement ses fonctionnalités face à des fichiers malformés.
+
+Le banc d'essai construit pour la validation illustre concrètement l'apport de l'outil : sur un échantillon dissimulant son adresse de second étage par un encodage XOR, la combinaison du panneau des symboles et du désassemblage permet de retrouver ce que l'extraction de chaînes ne peut pas voir --- démonstration en miniature de ce qu'est le raisonnement de rétro-ingénierie, et de la raison pour laquelle aucun panneau ne suffit seul.
+
+Au-delà du résultat logiciel, ce stage a constitué un apprentissage en profondeur des fondements de la rétro-ingénierie : anatomie des formats exécutables, sémantique des sections et des symboles, mécanique et pièges du désassemblage, lecture d'intention par les importations, et techniques d'obfuscation élémentaires. Il a également permis d'acquérir une pratique solide de la programmation système en Rust et de la conception d'interfaces terminal.
+
+L'outil a des limites clairement identifiées, dont la principale est celle de toute analyse statique : il ne voit que ce qui est présent en clair dans le fichier, et ne saurait remplacer ni l'analyse dynamique ni les plateformes d'analyse approfondie. Il ne prétend pas non plus reconstituer le code source d'un programme, ce qui est impossible à partir d'un seul exécutable. Mais il constitue une base technique solide, que je continue de faire évoluer, avec une feuille de route précise vers les références croisées, la détection d'empaquetage, les empreintes et le triage de masse.
+
+% =============================================================================
+%  BIBLIOGRAPHIE ET WEBOGRAPHIE
+% =============================================================================
+\chapter*{Bibliographie et Webographie}
+\addcontentsline{toc}{chapter}{Bibliographie et Webographie}
+
+\subsection*{Rétro-ingénierie et analyse de logiciels malveillants}
+\begin{itemize}[itemsep=2pt]
+  \item M. Sikorski, A. Honig, \emph{Practical Malware Analysis: The Hands-On Guide to Dissecting Malicious Software}, No Starch Press, 2012.
+  \item D. Andriesse, \emph{Practical Binary Analysis: Build Your Own Linux Tools for Binary Instrumentation, Analysis, and Disassembly}, No Starch Press, 2018.
+  \item C. Eagle, K. Nance, \emph{The Ghidra Book: The Definitive Guide}, No Starch Press, 2020.
+  \item MITRE ATT\&CK, techniques de persistance, d'injection de processus et d'évasion, \url{https://attack.mitre.org/}
+\end{itemize}
+
+\subsection*{Formats exécutables et architecture}
+\begin{itemize}[itemsep=2pt]
+  \item Tool Interface Standard (TIS), \emph{Executable and Linking Format (ELF) Specification}, version 1.2.
+  \item Microsoft, \emph{PE Format}, documentation officielle, \url{https://learn.microsoft.com/windows/win32/debug/pe-format}
+  \item Intel, \emph{Intel 64 and IA-32 Architectures Software Developer's Manual}, volume 2 (jeu d'instructions).
+  \item Corkami, \emph{Executable file formats posters} (ELF, PE), \url{https://github.com/corkami/pics}
+\end{itemize}
+
+\subsection*{Outils de référence et sources d'inspiration}
+\begin{itemize}[itemsep=2pt]
+  \item Ghidra, NSA Research Directorate, \url{https://ghidra-sre.org/}
+  \item Binary Ninja, Vector 35, \url{https://binary.ninja/}
+  \item radare2 / rizin, \url{https://rada.re/} --- \url{https://rizin.re/}
+  \item pestudio, Winitor, \url{https://www.winitor.com/}
+  \item Detect It Easy, \url{https://github.com/horsicq/Detect-It-Easy}
+  \item GNU binutils (\code{readelf}, \code{objdump}, \code{strings}, \code{nm}), \url{https://www.gnu.org/software/binutils/}
+  \item btop++ et gitui, références d'ergonomie pour interfaces terminal, \url{https://github.com/aristocratos/btop} --- \url{https://github.com/extrawurst/gitui}
+\end{itemize}
+
+\subsection*{Bibliothèques et langage}
+\begin{itemize}[itemsep=2pt]
+  \item S. Klabnik, C. Nichols, \emph{The Rust Programming Language}, \url{https://doc.rust-lang.org/book/}
+  \item ratatui, documentation officielle, \url{https://ratatui.rs/}
+  \item crossterm, \url{https://github.com/crossterm-rs/crossterm}
+  \item object, Gimli project, \url{https://docs.rs/object/}
+  \item iced-x86, \url{https://github.com/icedland/iced}
+  \item memmap2, \url{https://docs.rs/memmap2/}
+  \item clap, \url{https://docs.rs/clap/}
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,9 @@
+This is a plain text file used to test binspect's error handling.
+It is not a valid ELF or PE binary, so the parser should fail gracefully:
+the hex view should still show these raw bytes, and the status bar should
+display "unrecognized format" in red instead of crashing.
+
+Some strings the strings panel (phase 5) should later pick up:
+SECRET_TEST_MARKER_12345
+http://example.com/test
+C:\fake\path\payload.dll
