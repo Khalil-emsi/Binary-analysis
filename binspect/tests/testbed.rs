@@ -6,6 +6,7 @@ use std::process::Command;
 use binspect::audit::{self, sarif, Confidence, Options};
 use binspect::binary::hardening::State;
 use binspect::binary::LoadedBinary;
+use binspect::triage::iocs::IocKind;
 use binspect::triage::{self, export, Priority, Report};
 
 fn report(name: &str) -> Report {
@@ -120,4 +121,28 @@ fn exit_codes_work_for_ci() {
     assert_eq!(code(&["scan", "does-not-exist"]), Some(2));
     assert_eq!(code(&["report", "testbed/bin/control"]), Some(0));
     assert_eq!(code(&["report", "does-not-exist"]), Some(2));
+}
+
+#[test]
+fn network_rules_target_the_system_the_sample_runs_on() {
+    let network = |r: &Report| {
+        let rules = export::sigma(r).unwrap();
+        rules.split("---\n").find(|d| d.contains("network_connection")).unwrap().to_string()
+    };
+    let mut r = report("beacon");
+    assert!(network(&r).contains("product: linux"));
+    r.format = Some("PE");
+    assert!(network(&r).contains("product: windows"));
+}
+
+#[test]
+fn domain_rules_match_subdomains_but_not_lookalikes() {
+    let mut r = report("beacon");
+    let mut domain = r.iocs[0].clone();
+    domain.kind = IocKind::Domain;
+    domain.value = "evil.example".into();
+    r.iocs.push(domain);
+    let rules = export::sigma(&r).unwrap();
+    assert!(rules.contains("- query:\n              - 'evil.example'"), "{rules}");
+    assert!(rules.contains("- query|endswith:\n              - '.evil.example'"), "{rules}");
 }

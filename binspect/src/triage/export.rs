@@ -149,7 +149,7 @@ fn escape_yara(s: &str) -> String {
 struct SigmaRule {
     title: String,
     tags: &'static str,
-    logsource: &'static str,
+    logsource: String,
     detection: String,
     false_positives: &'static str,
     level: &'static str,
@@ -171,7 +171,7 @@ pub fn sigma(report: &Report) -> Option<String> {
         rules.push(SigmaRule {
             title: format!("File Dropped by {name}"),
             tags: "",
-            logsource: "category: file_event\n    product: windows",
+            logsource: "category: file_event\n    product: windows".into(),
             detection: field("TargetFilename|endswith", &windows),
             false_positives: "Legitimate software using the same file name",
             level: "medium",
@@ -182,7 +182,7 @@ pub fn sigma(report: &Report) -> Option<String> {
         rules.push(SigmaRule {
             title: format!("Hidden File Created by {name}"),
             tags: "    - attack.stealth\n    - attack.t1564.001\n",
-            logsource: "category: file_event\n    product: linux",
+            logsource: "category: file_event\n    product: linux".into(),
             detection: field("TargetFilename|startswith", &paths),
             false_positives: "Unlikely",
             level: "medium",
@@ -200,13 +200,20 @@ pub fn sigma(report: &Report) -> Option<String> {
         rules.push(SigmaRule {
             title: format!("Autorun Entry Set by {name}"),
             tags: "    - attack.persistence\n    - attack.t1547.001\n",
-            logsource: "category: registry_set\n    product: windows",
+            logsource: "category: registry_set\n    product: windows".into(),
             detection,
             false_positives: "Software that installs itself per user",
             level: "high",
         });
     }
 
+    // Network rules must name the system the program runs on, or the SIEM
+    // applies them to the wrong logs. Scripts can run on either.
+    let product = match report.format {
+        Some("ELF") => "\n    product: linux",
+        Some("PE") => "\n    product: windows",
+        _ => "",
+    };
     let ips: Vec<String> = values(IocKind::Ipv4)
         .iter()
         .filter(|i| i.value.parse::<Ipv4Addr>().is_ok_and(is_public))
@@ -216,7 +223,7 @@ pub fn sigma(report: &Report) -> Option<String> {
         rules.push(SigmaRule {
             title: format!("Connection to Server Used by {name}"),
             tags: "    - attack.command-and-control\n    - attack.t1071.001\n",
-            logsource: "category: network_connection\n    product: windows",
+            logsource: format!("category: network_connection{product}"),
             detection: field("DestinationIp", &ips),
             false_positives: "The address may be reassigned to someone else",
             level: "high",
@@ -224,11 +231,25 @@ pub fn sigma(report: &Report) -> Option<String> {
     }
     let domains: Vec<String> = values(IocKind::Domain).iter().map(|i| i.value.clone()).collect();
     if !domains.is_empty() {
+        // Windows logs lookups per process; elsewhere they come from the DNS
+        // server, which Sigma describes with another category and field name.
+        let (logsource, name_field) = if report.format == Some("PE") {
+            ("category: dns_query\n    product: windows", "QueryName")
+        } else {
+            ("category: dns", "query")
+        };
+        // The domain or its subdomains, but not "notevil.com" for "evil.com".
+        let subdomains: Vec<String> = domains.iter().map(|d| format!(".{d}")).collect();
+        let detection = format!(
+            "{}{}",
+            alternative(&field(name_field, &domains)),
+            alternative(&field(&format!("{name_field}|endswith"), &subdomains))
+        );
         rules.push(SigmaRule {
             title: format!("DNS Query for Domain Used by {name}"),
             tags: "    - attack.command-and-control\n    - attack.t1071.001\n",
-            logsource: "category: dns_query\n    product: windows",
-            detection: field("QueryName|endswith", &domains),
+            logsource: logsource.into(),
+            detection,
             false_positives: "Legitimate use of the same domain",
             level: "medium",
         });
@@ -263,6 +284,11 @@ fn field(name: &str, values: &[String]) -> String {
         out += &format!("            - {}\n", quote(&escape_sigma(v)));
     }
     out
+}
+
+/// Turns a field into one entry of a list, which Sigma reads as "or".
+fn alternative(field: &str) -> String {
+    field.replacen("        ", "        - ", 1).replace("\n            - ", "\n              - ")
 }
 
 /// In Sigma `*` and `?` are wildcards, and a backslash is only special in

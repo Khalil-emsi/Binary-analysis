@@ -72,7 +72,8 @@ Measured in December 2026.
 | 400 random programs and libraries from Windows 11 `System32` | 353 no findings, 37 low, 9 medium, 1 high |
 | Import hash, ASLR, DEP, CFG and entropy compared with `pefile` | same answer on 250 of 250 files |
 | Generated YARA rules, run with YARA-X on the testbed | match the sample and its stripped copy, never the clean program |
-| Generated Sigma rules, parsed with pySigma | no errors |
+| Generated Sigma rules, run with pySigma on 15 hand-written log events | all 6 attack steps detected, no alert on 7 harmless look-alikes |
+| The same rules after the attacker renames a file or changes server | not detected (2 of 2) |
 | 600 deliberately corrupted Windows programs | no crash |
 
 There is no detection rate here because it has not been tested on a collection of real malware.
@@ -112,7 +113,7 @@ cargo build --release
 cargo test
 ```
 
-`testbed/` holds the practice binaries, with [a guided exercise](binspect/testbed/README.md), and `testbed/vulnapp`, a deliberately vulnerable project where each flaw sits next to its safe version. The tests check that every marked flaw is reported and nothing else is.
+`testbed/` holds the practice binaries, with [a guided exercise](binspect/testbed/README.md), a [replay lab](binspect/testbed/lab) that runs the Sigma rules on log events, and `testbed/vulnapp`, a deliberately vulnerable project where each flaw sits next to its safe version. The tests check that every marked flaw is reported and nothing else is.
 
 | Folder | Content |
 |---|---|

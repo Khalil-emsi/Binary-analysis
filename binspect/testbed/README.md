@@ -93,6 +93,24 @@ Read the YARA rule and ask of each string: would a new version of this malware
 still contain it? Would a clean program? Those two questions are most of
 detection engineering.
 
+## Do the rules fire?
+
+`lab/` replays 15 log events through the Sigma rules: six attack steps, two
+attacks changed to avoid detection, and seven harmless look-alikes. The events
+are written by hand in the format Sysmon uses, not recorded from an infection.
+
+```
+pip install -r testbed/lab/requirements.txt
+cargo run -- report testbed/bin/dropper testbed/bin/beacon --out target/rules
+python testbed/lab/run.py target/rules
+```
+
+Look at the two `missed` lines. Renaming a file or changing a server is enough
+to escape these rules. Try writing a Sigma rule that catches the behaviour
+instead, for example any program in a Temp folder that creates an `.exe`.
+Save it as `target/rules/mine.sigma.yml` and run the lab again: the script will
+report every event where the result changed. Did you add false alarms?
+
 ## vulnapp
 
 `vulnapp/` is a deliberately vulnerable project for the code scanner. Never

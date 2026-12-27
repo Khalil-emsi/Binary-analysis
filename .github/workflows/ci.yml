@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
 
 permissions:
@@ -18,6 +17,18 @@ jobs:
       run:
         working-directory: binspect
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  detection-lab:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: binspect
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo run --locked -- report testbed/bin/dropper testbed/bin/beacon --out target/rules
+      - run: python3 -m venv target/venv
+      - run: target/venv/bin/pip install -r testbed/lab/requirements.txt
+      - run: target/venv/bin/python testbed/lab/run.py target/rules
