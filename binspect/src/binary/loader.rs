@@ -11,9 +11,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use memmap2::Mmap;
 
+use super::hardening::{self, Check};
 use super::pe::{self, ImportExportTable};
 use object::{
-    Architecture, BinaryFormat, Object, ObjectSection, ObjectSymbol, SectionKind, SymbolKind,
+    elf, pe as pe_flags, Architecture, BinaryFormat, Object, ObjectSection, ObjectSymbol,
+    SectionFlags, SectionKind, SymbolKind,
 };
 
 /// Owned metadata about a successfully parsed binary.
@@ -35,6 +37,12 @@ pub struct BinaryInfo {
     pub imports: Result<ImportExportTable, String>,
     /// Whether import data was expected to exist (affects the empty message).
     pub has_import_section: bool,
+    /// Exploit mitigations the file was built with.
+    pub hardening: Vec<Check>,
+    /// Import hash (PE only, when it can be computed exactly).
+    pub imphash: Option<String>,
+    /// True for .NET assemblies.
+    pub dotnet: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -48,7 +56,7 @@ pub struct SectionInfo {
     pub file_range: Option<(u64, u64)>,
     /// Human label: code / data / rodata / bss / ...
     pub kind: &'static str,
-    /// Approximate permissions derived from the section kind.
+    /// Permissions from the section's own flags.
     pub read: bool,
     pub write: bool,
     pub execute: bool,
@@ -145,7 +153,7 @@ fn parse_info(data: &[u8]) -> Result<BinaryInfo, String> {
         .sections()
         .map(|s| {
             let kind = s.kind();
-            let (read, write, execute) = kind_perms(kind);
+            let (read, write, execute) = section_perms(s.flags(), kind);
             SectionInfo {
                 name: s.name().unwrap_or("<invalid utf-8>").to_string(),
                 addr: s.address(),
@@ -177,6 +185,9 @@ fn parse_info(data: &[u8]) -> Result<BinaryInfo, String> {
         symbols,
         imports: pe::extract(&obj),
         has_import_section: pe::has_import_section(&obj),
+        hardening: hardening::inspect(&obj),
+        imphash: hardening::imphash(&obj),
+        dotnet: hardening::is_dotnet(&obj),
     })
 }
 
@@ -190,9 +201,27 @@ fn symbol_info(sym: &object::Symbol, dynamic: bool) -> SymbolInfo {
     }
 }
 
-/// Approximate R/W/X from `object`'s format-agnostic section kind.
-/// (Exact flags are format-specific; this approximation is what the unified
-/// view gives us and is right for the common sections.)
+/// Exact R/W/X from the section header. A writable *and* executable section is
+/// a classic packer symptom, and guessing from the section kind would hide it.
+fn section_perms(flags: SectionFlags, kind: SectionKind) -> (bool, bool, bool) {
+    match flags {
+        SectionFlags::Elf { sh_flags } => {
+            let has = |bit: u32| sh_flags & u64::from(bit) != 0;
+            (has(elf::SHF_ALLOC), has(elf::SHF_WRITE), has(elf::SHF_EXECINSTR))
+        }
+        SectionFlags::Coff { characteristics } => {
+            let has = |bit: u32| characteristics & bit != 0;
+            (
+                has(pe_flags::IMAGE_SCN_MEM_READ),
+                has(pe_flags::IMAGE_SCN_MEM_WRITE),
+                has(pe_flags::IMAGE_SCN_MEM_EXECUTE),
+            )
+        }
+        _ => kind_perms(kind),
+    }
+}
+
+/// Fallback for formats without per-section permission flags.
 fn kind_perms(kind: SectionKind) -> (bool, bool, bool) {
     match kind {
         SectionKind::Text => (true, false, true),
@@ -252,6 +281,21 @@ pub fn arch_name(arch: Architecture) -> String {
     }
 }
 
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,23 +323,16 @@ mod tests {
     }
 
     #[test]
+    fn permissions_come_from_the_section_header() {
+        let wx = pe_flags::IMAGE_SCN_MEM_WRITE | pe_flags::IMAGE_SCN_MEM_EXECUTE;
+        let flags = SectionFlags::Coff { characteristics: wx };
+        // The kind says "code" (r-x); the header says otherwise and wins.
+        assert_eq!(section_perms(flags, SectionKind::Text), (false, true, true));
+    }
+
+    #[test]
     fn rejects_truncated_elf_header() {
         // Valid ELF magic but nothing after it — the classic malformed case.
         assert!(parse_info(b"\x7fELF").is_err());
-    }
-}
-
-pub fn human_size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
     }
 }

@@ -92,48 +92,6 @@ pub fn has_import_section(obj: &object::File) -> bool {
         .any(|s| matches!(s.name(), Ok(".idata") | Ok(".rdata")))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn flags_injection_apis() {
-        assert!(classify("WriteProcessMemory").is_some());
-        assert!(classify("CreateRemoteThread").is_some());
-    }
-
-    #[test]
-    fn normalizes_ansi_and_wide_suffixes() {
-        // CreateProcessA/W/base must all resolve to the same reason.
-        let base = classify("CreateProcess");
-        assert!(base.is_some());
-        assert_eq!(classify("CreateProcessA"), base);
-        assert_eq!(classify("CreateProcessW"), base);
-    }
-
-    #[test]
-    fn leaves_benign_apis_unflagged() {
-        assert!(classify("GetStdHandle").is_none());
-        assert!(classify("memcpy").is_none());
-    }
-
-    #[test]
-    fn counts_only_flagged_functions() {
-        let table = ImportExportTable {
-            libraries: vec![ImportedLibrary {
-                name: "KERNEL32.dll".into(),
-                functions: vec![
-                    ImportEntry { name: "VirtualAllocEx".into(), suspicion: classify("VirtualAllocEx") },
-                    ImportEntry { name: "GetStdHandle".into(), suspicion: classify("GetStdHandle") },
-                ],
-            }],
-            exports: vec![],
-        };
-        assert_eq!(table.total_imports(), 2);
-        assert_eq!(table.suspicious_count(), 1);
-    }
-}
-
 /// Flag Win32 APIs commonly abused by malware, with the reason shown in the
 /// UI. This is a triage heuristic, NOT a verdict: packers, installers, AV
 /// products and debuggers legitimately import all of these. The value is in
@@ -203,4 +161,46 @@ fn classify(name: &str) -> Option<&'static str> {
         _ => return None,
     };
     Some(reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flags_injection_apis() {
+        assert!(classify("WriteProcessMemory").is_some());
+        assert!(classify("CreateRemoteThread").is_some());
+    }
+
+    #[test]
+    fn normalizes_ansi_and_wide_suffixes() {
+        // CreateProcessA/W/base must all resolve to the same reason.
+        let base = classify("CreateProcess");
+        assert!(base.is_some());
+        assert_eq!(classify("CreateProcessA"), base);
+        assert_eq!(classify("CreateProcessW"), base);
+    }
+
+    #[test]
+    fn leaves_benign_apis_unflagged() {
+        assert!(classify("GetStdHandle").is_none());
+        assert!(classify("memcpy").is_none());
+    }
+
+    #[test]
+    fn counts_only_flagged_functions() {
+        let table = ImportExportTable {
+            libraries: vec![ImportedLibrary {
+                name: "KERNEL32.dll".into(),
+                functions: vec![
+                    ImportEntry { name: "VirtualAllocEx".into(), suspicion: classify("VirtualAllocEx") },
+                    ImportEntry { name: "GetStdHandle".into(), suspicion: classify("GetStdHandle") },
+                ],
+            }],
+            exports: vec![],
+        };
+        assert_eq!(table.total_imports(), 2);
+        assert_eq!(table.suspicious_count(), 1);
+    }
 }

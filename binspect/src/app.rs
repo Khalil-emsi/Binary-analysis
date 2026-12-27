@@ -15,6 +15,7 @@ use crate::binary::disasm::{self, Disassembly};
 use crate::binary::refs::{self, Reference};
 use crate::binary::strings::{self, ScanResult};
 use crate::binary::LoadedBinary;
+use crate::triage::{self, Report};
 use crate::ui;
 
 /// How long to block waiting for input before redrawing.
@@ -31,10 +32,11 @@ pub enum Tab {
     Symbols,
     Disasm,
     Imports,
+    Findings,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [
+    pub const ALL: [Tab; 8] = [
         Tab::Hex,
         Tab::Strings,
         Tab::Refs,
@@ -42,6 +44,7 @@ impl Tab {
         Tab::Symbols,
         Tab::Disasm,
         Tab::Imports,
+        Tab::Findings,
     ];
 
     pub fn title(self) -> &'static str {
@@ -53,6 +56,7 @@ impl Tab {
             Tab::Symbols => " 5 Symbols ",
             Tab::Disasm => " 6 Disasm ",
             Tab::Imports => " 7 Imports ",
+            Tab::Findings => " 8 Findings ",
         }
     }
 
@@ -68,7 +72,7 @@ impl Tab {
         Self::ALL[(self.index() + Self::ALL.len() - 1) % Self::ALL.len()]
     }
 
-    /// Map keys '1'..'7' to a tab.
+    /// Map keys '1'..'8' to a tab.
     pub fn from_digit(c: char) -> Option<Tab> {
         let idx = (c.to_digit(10)? as usize).checked_sub(1)?;
         Self::ALL.get(idx).copied()
@@ -85,6 +89,7 @@ pub struct FileView {
     strings: Option<ScanResult>,
     references: Option<Vec<Reference>>,
     disasm: Option<Result<Disassembly, String>>,
+    report: Option<Report>,
     /// Selected line in the disasm view (cursor, not scroll).
     pub disasm_cursor: usize,
     /// Cursor positions to return to after following jumps (Backspace).
@@ -100,6 +105,7 @@ impl FileView {
             strings: None,
             references: None,
             disasm: None,
+            report: None,
             disasm_cursor: 0,
             disasm_history: Vec::new(),
         }
@@ -122,6 +128,16 @@ impl FileView {
             self.references = Some(found);
         }
         self.references.as_deref().unwrap_or_default()
+    }
+
+    /// Triage report, computed on first access.
+    pub fn report(&mut self) -> &Report {
+        if self.report.is_none() {
+            self.strings();
+            let strings = self.strings.as_ref().map_or(&[][..], |s| &s.strings);
+            self.report = Some(triage::analyze_with(&self.binary, strings));
+        }
+        self.report.as_ref().unwrap()
     }
 
     /// Disassembly, computed on first access.
@@ -283,7 +299,7 @@ impl App {
             // Panel switching
             KeyCode::Tab => file.tab = file.tab.next(),
             KeyCode::BackTab => file.tab = file.tab.prev(),
-            KeyCode::Char(c @ '1'..='7') => {
+            KeyCode::Char(c @ '1'..='8') => {
                 if let Some(tab) = Tab::from_digit(c) {
                     file.tab = tab;
                 }

@@ -1,8 +1,8 @@
 [package]
 name = "binspect"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Terminal-based binary analysis & inspection tool (ELF/PE)"
+description = "Blue-team triage and code audit in the terminal: suspicious binaries to detection rules, source code to CWE findings"
 
 [dependencies]
 anyhow = "1"
@@ -12,3 +12,13 @@ ratatui = "0.29"
 object = "0.36"
 iced-x86 = "1.21"
 memmap2 = "0.9"
+md-5 = "0.10"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ureq = { version = "3", features = ["json"] }
+
+[profile.release]
+lto = "thin"
+strip = true

@@ -12,8 +12,11 @@ use ratatui::{
 };
 
 use crate::app::{App, FileView, Tab};
+use crate::binary::hardening::State;
 use crate::binary::refs::{RefKind, Reference};
 use crate::binary::{arch_name, format_name, human_size};
+use crate::severity::Severity;
+use crate::triage::{Priority, Report};
 
 const BG_STATUS: Color = Color::Rgb(30, 30, 40);
 const ACCENT: Color = Color::Cyan;
@@ -88,6 +91,7 @@ fn render_content(frame: &mut Frame, file: &mut FileView, area: Rect) {
         Tab::Symbols => render_symbols(frame, file, area),
         Tab::Disasm => render_disasm(frame, file, area),
         Tab::Imports => render_imports(frame, file, area),
+        Tab::Findings => render_findings(frame, file, area),
     }
 }
 
@@ -267,6 +271,7 @@ fn ref_line(r: &Reference) -> Line<'static> {
 /// Shared scaffolding for the table panels: draws the block + header line,
 /// clamps scroll, returns (rows area, scroll, end index). None means there
 /// was nothing to draw and a message has already been shown.
+#[allow(clippy::too_many_arguments)]
 fn table_setup(
     frame: &mut Frame,
     file: &mut FileView,
@@ -623,6 +628,110 @@ fn imports_lines(file: &FileView) -> (Vec<Line<'static>>, String) {
     (lines, title)
 }
 
+// ----------------------------------------------------------- findings view
+
+fn render_findings(frame: &mut Frame, file: &mut FileView, area: Rect) {
+    let report = file.report();
+    let title = format!(
+        "Findings ({}) · priority {} · score {}/100",
+        report.findings.len(),
+        report.priority.label(),
+        report.score
+    );
+    let lines = findings_lines(report);
+
+    let block = panel_block(&title);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if inner.height == 0 {
+        return;
+    }
+
+    let total = lines.len();
+    let visible = inner.height as usize;
+    let scroll = file.clamp_scroll(total.saturating_sub(visible));
+    let slice = &lines[scroll.min(total)..(scroll + visible).min(total)];
+    frame.render_widget(Paragraph::new(slice.to_vec()), inner);
+}
+
+fn findings_lines(report: &Report) -> Vec<Line<'static>> {
+    let dim = Style::new().fg(Color::DarkGray);
+    let heading = |t: &str| Line::styled(t.to_string(), Style::new().fg(ACCENT).bold());
+    let mut lines = Vec::new();
+
+    if report.priority == Priority::None {
+        lines.push(Line::styled(
+            "nothing suspicious found — that is not proof the file is safe",
+            Style::new().fg(Color::Green),
+        ));
+        lines.push(Line::raw(""));
+    }
+    for f in &report.findings {
+        let color = match f.severity {
+            Severity::Critical | Severity::High => Color::Red,
+            Severity::Medium => Color::Yellow,
+            Severity::Low => Color::Blue,
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{:<9}", f.severity.label()), Style::new().fg(color).bold()),
+            Span::styled(f.title, Style::new().bold()),
+            Span::styled(
+                f.technique.map_or(String::new(), |t| format!("  {} {}", t.id, t.name)),
+                Style::new().fg(Color::Magenta),
+            ),
+        ]));
+        lines.push(Line::styled(format!("         {}", f.why), dim));
+        for e in &f.evidence {
+            let at = e.offset.map_or(String::new(), |o| format!("{o:08x}  "));
+            lines.push(Line::from(vec![
+                Span::raw("         "),
+                Span::styled(at, Style::new().fg(ACCENT)),
+                Span::raw(e.text.clone()),
+            ]));
+        }
+        lines.push(Line::raw(""));
+    }
+
+    if !report.iocs.is_empty() {
+        lines.push(heading("INDICATORS (defanged)"));
+        for i in &report.iocs {
+            let hidden = i.hidden.as_ref().map_or(String::new(), |h| format!("  ← hidden: {h}"));
+            lines.push(Line::from(vec![
+                Span::styled(format!("{:<9}", i.kind.label()), dim),
+                Span::raw(i.defanged.clone()),
+                Span::styled(hidden, Style::new().fg(Color::Yellow)),
+            ]));
+        }
+        lines.push(Line::raw(""));
+    }
+
+    if !report.hardening.is_empty() {
+        lines.push(heading("HARDENING"));
+        for c in &report.hardening {
+            let (word, color) = match c.state {
+                State::Yes => ("yes", Color::Green),
+                State::Partial => ("partial", Color::Yellow),
+                State::No => ("no", Color::Red),
+                State::Unknown => ("unknown", Color::DarkGray),
+            };
+            lines.push(Line::from(vec![
+                Span::raw(format!("{:<14}", c.name)),
+                Span::styled(format!("{word:<9}"), Style::new().fg(color)),
+                Span::styled(c.note, dim),
+            ]));
+        }
+        lines.push(Line::raw(""));
+    }
+
+    lines.push(heading("HASHES"));
+    lines.push(Line::raw(format!("SHA-256  {}", report.hashes.sha256)));
+    lines.push(Line::raw(format!("MD5      {}", report.hashes.md5)));
+    if let Some(h) = &report.imphash {
+        lines.push(Line::raw(format!("Imphash  {h}")));
+    }
+    lines
+}
+
 // ------------------------------------------------------- status bar & chrome
 
 fn render_status_bar(frame: &mut Frame, file: &FileView, area: Rect) {
@@ -710,7 +819,7 @@ fn render_help_overlay(frame: &mut Frame) {
         ("q / Ctrl-c", "quit"),
         ("← / → or [ / ]", "previous / next file"),
         ("Tab / Shift-Tab", "next / previous panel"),
-        ("1-7", "jump to panel"),
+        ("1-8", "jump to panel"),
         ("j / k", "scroll down / up"),
         ("f / PgDn  b / PgUp", "page down / up"),
         ("g / Home  G / End", "jump to top / bottom"),

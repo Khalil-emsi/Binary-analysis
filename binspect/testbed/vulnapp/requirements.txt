@@ -1,0 +1,4 @@
+# Old versions with published CVEs, for `binspect scan --online`.
+flask==0.12
+pyyaml==5.3
+requests==2.19.0

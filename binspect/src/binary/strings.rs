@@ -97,6 +97,32 @@ fn scan_ascii(data: &[u8]) -> Vec<FoundString> {
     out
 }
 
+fn scan_utf16le(data: &[u8]) -> Vec<FoundString> {
+    let mut out = Vec::new();
+    let mut i = 0;
+
+    while i + 1 < data.len() {
+        if is_printable(data[i]) && data[i + 1] == 0 {
+            let start = i;
+            let mut text = String::new();
+            while i + 1 < data.len() && is_printable(data[i]) && data[i + 1] == 0 {
+                text.push(data[i] as char);
+                i += 2;
+            }
+            if text.chars().count() >= MIN_LEN {
+                out.push(FoundString {
+                    offset: start,
+                    encoding: Encoding::Utf16Le,
+                    text,
+                });
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,30 +207,4 @@ mod tests {
         assert!(scan(b"", true).strings.is_empty());
         assert!(!scan(b"", true).truncated);
     }
-}
-
-fn scan_utf16le(data: &[u8]) -> Vec<FoundString> {
-    let mut out = Vec::new();
-    let mut i = 0;
-
-    while i + 1 < data.len() {
-        if is_printable(data[i]) && data[i + 1] == 0 {
-            let start = i;
-            let mut text = String::new();
-            while i + 1 < data.len() && is_printable(data[i]) && data[i + 1] == 0 {
-                text.push(data[i] as char);
-                i += 2;
-            }
-            if text.chars().count() >= MIN_LEN {
-                out.push(FoundString {
-                    offset: start,
-                    encoding: Encoding::Utf16Le,
-                    text,
-                });
-            }
-        } else {
-            i += 1;
-        }
-    }
-    out
 }

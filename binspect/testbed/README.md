@@ -79,6 +79,29 @@ artefact-free: it has paths, imports, and strings too. What separates the
 samples is not the presence of artefacts but *which* artefacts, and in what
 combination.
 
+## From verdict to detection
+
+Once you have your own verdict, open **Findings** (`8`) and compare. It lists
+the same evidence with MITRE ATT&CK techniques, and it decodes the dropper's
+hidden URL. Then produce the detection rules:
+
+```
+cargo run -- report testbed/bin/dropper --out rules --clean testbed/bin/control
+```
+
+Read the YARA rule and ask of each string: would a new version of this malware
+still contain it? Would a clean program? Those two questions are most of
+detection engineering.
+
+## vulnapp
+
+`vulnapp/` is a deliberately vulnerable project for the code scanner. Never
+deploy it. Each flaw is marked `VULNERABLE` with its CWE number:
+
+```
+cargo run -- scan testbed/vulnapp
+```
+
 ## Rebuilding
 
 ```
